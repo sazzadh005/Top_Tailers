@@ -7,6 +7,7 @@ import '../../models/app_user.dart';
 import '../../models/catalog_query.dart';
 import '../../models/customer_discount.dart';
 import '../../models/customer_summary.dart';
+import '../../models/deleted_customer.dart';
 import '../../models/feedback.dart';
 import '../../models/measurements.dart';
 import '../../models/order.dart';
@@ -127,6 +128,22 @@ class SupabaseAuthRepository implements AuthRepository {
   Future<List<CustomerSummary>> getCustomerSummaries({required AppUser actor}) async {
     final json = await _rpc.call('admin_list_customers');
     return [for (final c in asJsonList(json)) customerSummaryFromJson(c)];
+  }
+
+  @override
+  Future<void> deleteAccount() async {
+    await _rpc.call('delete_my_account');
+    // The server removed the sign-in; drop the local session too. A failure
+    // here is harmless because the account no longer exists.
+    try {
+      await _client.auth.signOut();
+    } catch (_) {}
+  }
+
+  @override
+  Future<List<DeletedCustomer>> getDeletedCustomers({required AppUser actor}) async {
+    final json = await _rpc.call('admin_list_deleted_customers');
+    return [for (final c in asJsonList(json)) deletedCustomerFromJson(c)];
   }
 
   @override
@@ -269,6 +286,28 @@ class SupabaseVoucherRepository implements VoucherRepository {
     final json = await _rpc.call('get_voucher', {'p_code': code});
     return json == null ? null : voucherFromJson(asJson(json));
   }
+
+  @override
+  Future<List<Voucher>> listAll() async {
+    final json = await _rpc.call('admin_list_vouchers');
+    return [for (final v in asJsonList(json)) voucherFromJson(v)];
+  }
+
+  @override
+  Future<Voucher> save(Voucher voucher, {required bool isNew}) async {
+    final json = await _rpc.call('admin_save_voucher', {'p': voucherToJson(voucher, isNew: isNew)});
+    return voucherFromJson(asJson(json));
+  }
+
+  @override
+  Future<void> setActive(String code, bool active) async {
+    await _rpc.call('admin_set_voucher_active', {'p_code': code, 'p_active': active});
+  }
+
+  @override
+  Future<void> delete(String code) async {
+    await _rpc.call('admin_delete_voucher', {'p_code': code});
+  }
 }
 
 class SupabaseOrderRepository implements OrderRepository {
@@ -320,6 +359,26 @@ class SupabaseOrderRepository implements OrderRepository {
   Future<AppOrder> updateStatus(String orderId, OrderStatus status) async {
     final json = await _rpc.call('update_order_status', {'p_order_id': orderId, 'p_status': status.name});
     return orderFromJson(asJson(json));
+  }
+
+  @override
+  Future<AppOrder> refundOrder(
+    String orderId, {
+    required AppUser actor,
+    String reference = '',
+    String note = '',
+  }) async {
+    final json = await _rpc.call('admin_refund_order', {
+      'p_order_id': orderId,
+      'p_reference': reference,
+      'p_note': note,
+    });
+    return orderFromJson(asJson(json));
+  }
+
+  @override
+  Future<void> abandonPayment(String orderId) async {
+    await _rpc.call('abandon_checkout_payment', {'p_order_id': orderId});
   }
 
   @override

@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../models/app_user.dart';
 import '../models/customer_discount.dart';
 import '../models/customer_summary.dart';
+import '../models/deleted_customer.dart';
 import '../models/measurements.dart';
 import '../repositories/repositories.dart';
 import 'load_state.dart';
@@ -58,6 +59,42 @@ class CustomersProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Re-reads order counts and Lifetime Spending without flashing a spinner.
+  /// Call after an order is completed, cancelled or refunded so the figures
+  /// shown to the admin never lag behind the orders.
+  Future<void> refresh(AppUser admin) async {
+    try {
+      final summaries = await _auth.getCustomerSummaries(actor: admin);
+      _summaries = summaries;
+      notifyListeners();
+    } catch (_) {
+      // Keep the figures already on screen; pull-to-refresh retries.
+    }
+  }
+
+  List<DeletedCustomer> _deleted = [];
+  LoadState _deletedState = LoadState.idle;
+  String? _deletedError;
+
+  /// Accounts customers deleted themselves (archive, newest first).
+  List<DeletedCustomer> get deletedCustomers => _deleted;
+  LoadState get deletedState => _deletedState;
+  String? get deletedError => _deletedError;
+
+  Future<void> loadDeleted(AppUser admin) async {
+    _deletedState = LoadState.loading;
+    _deletedError = null;
+    notifyListeners();
+    try {
+      _deleted = await _auth.getDeletedCustomers(actor: admin);
+      _deletedState = LoadState.ready;
+    } catch (e) {
+      _deletedError = e.toString();
+      _deletedState = LoadState.error;
+    }
+    notifyListeners();
+  }
+
   Future<void> saveDiscount(CustomerDiscount discount) async {
     final saved = await _discounts.saveCustomerDiscount(discount);
     _discountMap = {..._discountMap, saved.customerId: saved};
@@ -83,6 +120,9 @@ class CustomersProvider extends ChangeNotifier {
     _summaries = [];
     _discountMap = {};
     _state = LoadState.idle;
+    _deleted = [];
+    _deletedState = LoadState.idle;
+    _deletedError = null;
     notifyListeners();
   }
 }

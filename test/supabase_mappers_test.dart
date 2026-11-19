@@ -69,6 +69,30 @@ void main() {
       expect(v.expiresAt, isNull);
     });
 
+    test('a coupon maps product and customer conditions and round-trips to the save payload', () {
+      final v = voucherFromJson({
+        'code': 'VIP10',
+        'title': 'VIP',
+        'kind': 'fixed',
+        'value': 5000,
+        'expiresAt': null,
+        'categories': <String>[],
+        'productIds': ['p1', 'p2'],
+        'customerIds': ['c1'],
+        'isActive': false,
+        'isPublic': false,
+      });
+      expect(v.productIds, {'p1', 'p2'});
+      expect(v.customerIds, {'c1'});
+      expect(v.isActive, isFalse);
+      final body = voucherToJson(v, isNew: true);
+      expect(body['code'], 'VIP10');
+      expect(body['kind'], 'fixed');
+      expect(body['isNew'], isTrue);
+      expect((body['productIds'] as List).toSet(), {'p1', 'p2'});
+      expect(body['customerIds'], ['c1']);
+    });
+
     test('a product round-trips to the save payload the server expects', () {
       final p = productFromJson(fixtureObject('product'));
       final body = productToJson(p);
@@ -77,7 +101,7 @@ void main() {
       expect((body['discount'] as Map)['kind'], 'fixed');
       expect(body['imagePublicIds'], ['toptailers/products/fixture-1']);
       expect((body['colors'] as List).single, {'name': 'Sand', 'argb': 0xFFD8C3A0});
-      final draft = productToJson(p.copyWith());
+      final draft = productToJson(p.copyWith(id: ''));
       expect(draft.containsKey('id'), isFalse, reason: 'a new product has no id yet');
     });
   });
@@ -149,6 +173,16 @@ void main() {
       expect(o.history.map((e) => e.status), [OrderStatus.pending, OrderStatus.cancelled]);
     });
 
+    test('a refunded order exposes the refund record', () {
+      final o = orderFromJson(fixtureObject('order_refunded'));
+      expect(o.payment.status, PaymentStatus.refunded);
+      final r = o.refund!;
+      expect(r.amountMinor, 40500);
+      expect(r.reference, 'BKASH-REF-77');
+      expect(r.refundedByName, 'Shop Admin');
+      expect(orderFromJson(fixtureObject('order_cancelled')).refund, isNull);
+    });
+
     test('an online order paid through the verified path shows the AamarPay record', () {
       final o = orderFromJson(fixtureObject('order_online_paid'));
       expect(o.payment.method, PaymentMethod.online);
@@ -156,6 +190,14 @@ void main() {
       expect(o.payment.status, PaymentStatus.successful);
       expect(o.payment.transactionRef, 'PG-FIXTURE');
       expect(o.status, OrderStatus.pending, reason: 'payment does not change the order status');
+    });
+
+    test('an online order paid through SSLCommerz keeps its gateway', () {
+      final o = orderFromJson(fixtureObject('order_online_ssl'));
+      expect(o.payment.provider, PaymentProvider.sslcommerz);
+      expect(o.payment.provider.label, 'SSLCommerz');
+      expect(o.payment.status, PaymentStatus.successful);
+      expect(o.payment.transactionRef, 'BANK-FIXTURE');
     });
 
     test('the order list maps every order', () {

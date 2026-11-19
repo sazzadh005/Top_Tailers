@@ -1,6 +1,7 @@
-import 'package:image_picker/image_picker.dart';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../core/theme.dart';
 import '../models/order.dart';
@@ -15,6 +16,7 @@ void showAppSnack(BuildContext context, String message, {bool error = false}) {
     ..showSnackBar(
       SnackBar(
         content: Text(message),
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         backgroundColor: error ? AppColors.danger : AppColors.ink,
       ),
     );
@@ -54,33 +56,26 @@ Future<bool> confirmDialog(
 
 /// Opens the gallery and returns the picked image path, or null.
 /// Enforces a 5 MB upload limit (SRS: upload limits are set).
-Future<XFile?> pickImagePath(BuildContext context) async {
+Future<String?> pickImagePath(BuildContext context) async {
   try {
     final picked = await ImagePicker().pickImage(
       source: ImageSource.gallery,
       maxWidth: 1200,
       imageQuality: 80,
     );
-
     if (picked == null) return null;
-
-    final size = await picked.length();
-
+    final size = await File(picked.path).length();
     if (size > 5 * 1024 * 1024) {
       if (context.mounted) {
-        showAppSnack(
-          context,
-          'Image is too large. Please choose one under 5 MB.',
-          error: true,
-        );
+        showAppSnack(context, 'Image is too large. Please choose one under 5 MB.',
+            error: true);
       }
       return null;
     }
-
-    return picked;
-  } catch (e) {
+    return picked.path;
+  } catch (_) {
     if (context.mounted) {
-      showAppSnack(context, 'Could not process the selected image.', error: true);
+      showAppSnack(context, 'Could not open the gallery.', error: true);
     }
     return null;
   }
@@ -147,10 +142,24 @@ class EmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            CircleAvatar(
-              radius: 40,
-              backgroundColor: AppColors.burgundy.withValues(alpha: 0.08),
-              child: Icon(icon, size: 40, color: AppColors.burgundy),
+            Container(
+              height: 96,
+              width: 96,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: AppColors.burgundy.withValues(alpha: 0.07),
+              ),
+              child: Center(
+                child: Container(
+                  height: 68,
+                  width: 68,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: AppColors.burgundy.withValues(alpha: 0.1),
+                  ),
+                  child: Icon(icon, size: 34, color: AppColors.burgundy),
+                ),
+              ),
             ),
             const SizedBox(height: 20),
             Text(
@@ -263,7 +272,10 @@ class FilterChips extends StatelessWidget {
             showCheckmark: false,
             selectedColor: AppColors.burgundy,
             backgroundColor: Colors.white,
-            side: const BorderSide(color: AppColors.border),
+            side: BorderSide(
+                color: selected ? AppColors.burgundy : const Color(0xFFE6DFD3)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+            padding: const EdgeInsets.symmetric(horizontal: 6),
             labelStyle: TextStyle(
               color: selected ? Colors.white : AppColors.ink,
               fontWeight: FontWeight.w600,
@@ -301,6 +313,8 @@ Color paymentColor(PaymentStatus status) {
       return AppColors.danger;
     case PaymentStatus.cancelled:
       return AppColors.muted;
+    case PaymentStatus.refunded:
+      return AppColors.info;
   }
 }
 
@@ -328,10 +342,10 @@ class Pill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(24),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -392,7 +406,15 @@ class InfoRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 20, color: AppColors.burgundy),
+          Container(
+            height: 36,
+            width: 36,
+            decoration: BoxDecoration(
+              color: AppColors.burgundy.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(icon, size: 18, color: AppColors.burgundy),
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -429,6 +451,14 @@ class BrandMark extends StatelessWidget {
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: onDark ? AppColors.gold : AppColors.burgundy,
+        boxShadow: [
+          BoxShadow(
+            color: (onDark ? AppColors.gold : AppColors.burgundy)
+                .withValues(alpha: 0.35),
+            blurRadius: size * 0.3,
+            offset: Offset(0, size * 0.08),
+          ),
+        ],
       ),
       child: Icon(
         Icons.content_cut,
@@ -545,7 +575,7 @@ class DemoNotice extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: AppColors.warning.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.warning.withValues(alpha: 0.4)),
       ),
       child: Row(
@@ -588,7 +618,15 @@ class ChoiceTile<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final selected = value == groupValue;
     return ListTile(
-      contentPadding: EdgeInsets.zero,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: selected ? AppColors.burgundy : Colors.transparent,
+          width: 1.2,
+        ),
+      ),
+      tileColor: selected ? AppColors.burgundy.withValues(alpha: 0.05) : null,
       enabled: enabled,
       leading: Icon(
         selected ? Icons.radio_button_checked : Icons.radio_button_off,

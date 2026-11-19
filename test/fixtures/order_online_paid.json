@@ -46,5 +46,6 @@
   "shippingAddress": "House 12, Road 4, Gazipur",
   "productDiscountMinor": 0,
   "voucherDiscountMinor": 0,
-  "customerDiscountMinor": 4000
+  "customerDiscountMinor": 4000,
+  "refund": null
 }

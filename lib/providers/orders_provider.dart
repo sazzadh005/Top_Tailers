@@ -43,6 +43,9 @@ class OrdersProvider extends ChangeNotifier {
   bool get isDemoGateway => _gateway.isDemo;
   String get gatewayName => _gateway.displayName;
 
+  /// Gateways the customer may choose between for an online payment.
+  List<PaymentProvider> get availableGateways => _gateway.providers;
+
   /// Every order loaded so far (used for admin statistics such as spending).
   List<AppOrder> get knownOrders => _known.values.toList();
 
@@ -175,9 +178,34 @@ class OrdersProvider extends ChangeNotifier {
       ),
     );
     _known[order.id] = order;
-    _results = [order, ..._results];
+    // An online order is only a draft until the gateway confirms payment, so it
+    // stays out of the order list. (The server hides it too.)
+    if (order.payment.method == PaymentMethod.cod) {
+      _results = [order, ..._results];
+    }
     _safeNotify();
     return order;
+  }
+
+  /// The customer left the online payment page without paying: closes the open
+  /// payment attempt. No order was ever placed, so there is nothing to cancel.
+  Future<void> abandonPayment(String orderId) async {
+    try {
+      await _orders.abandonPayment(orderId);
+    } catch (_) {
+      // Best effort: the unpaid draft stays invisible either way.
+    }
+  }
+
+  /// Admin only: refund a cancelled order that was paid online.
+  Future<void> refundOrder(
+    String orderId, {
+    String reference = '',
+    String note = '',
+  }) async {
+    final actor = _viewer;
+    if (actor == null) return;
+    _replace(await _orders.refundOrder(orderId, actor: actor, reference: reference, note: note));
   }
 
   Future<void> cancelOrder(
@@ -200,13 +228,18 @@ class OrdersProvider extends ChangeNotifier {
     _replace(await _orders.updateStatus(orderId, status));
   }
 
-  /// Starts an online payment with the configured gateway. In this phase the
-  /// gateway is a demonstration; success must never be assumed.
-  Future<PaymentSession> startOnlinePayment(AppOrder order, {String? idempotencyKey}) {
+  /// Starts an online payment with the gateway the customer chose. Success must
+  /// never be assumed: the server confirms it after verifying with the gateway.
+  Future<PaymentSession> startOnlinePayment(
+    AppOrder order, {
+    String? idempotencyKey,
+    PaymentProvider? provider,
+  }) {
     return _gateway.initiate(
       orderId: order.id,
       amountMinor: order.totalMinor,
       idempotencyKey: idempotencyKey,
+      provider: provider ?? _gateway.providers.first,
     );
   }
 
@@ -216,6 +249,12 @@ class OrdersProvider extends ChangeNotifier {
   Future<AppOrder> refreshOrder(String orderId) async {
     final fresh = await _orders.getOrder(orderId);
     _replace(fresh);
+    if (fresh.payment.status == PaymentStatus.successful &&
+        _viewer != null &&
+        !_results.any((o) => o.id == fresh.id)) {
+      // A paid online checkout has just become a real order: show it in the list.
+      unawaited(_runSearch());
+    }
     return fresh;
   }
 

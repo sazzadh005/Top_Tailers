@@ -331,6 +331,7 @@ void seedMockData(MockStore s) {
         size: l.length > 3 ? l[3] as String? : null,
       ));
       priced.add(PricedLine(
+        productId: prod.id,
         category: prod.category,
         listUnitMinor: prod.priceMinor,
         unitMinor: prod.effectivePriceMinor,
@@ -347,6 +348,7 @@ void seedMockData(MockStore s) {
       voucher: voucher,
       customerDiscount: custDiscount,
       now: ago(daysAgo),
+      customerId: user.id,
     );
 
     final placed = ago(daysAgo);

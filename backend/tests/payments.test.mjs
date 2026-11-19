@@ -165,7 +165,7 @@ test('cancelled orders: attempts are closed, and late money is flagged for manua
   assert.equal(c.payment.status, 'successful', 'a paid payment is never silently reverted');
   const flag = await api.admin(`select needs_review, review_reason from public.payments where order_id = $1`, [paid.id]);
   assert.equal(flag.rows[0].needs_review, true);
-  assert.match(flag.rows[0].review_reason, /refund handling is not defined/);
+  assert.match(flag.rows[0].review_reason, /refund is due/);
   assert.equal((await api.admin(`select paid_at_cancellation from public.cancellations where order_id = $1`, [paid.id])).rows[0].paid_at_cancellation, true);
 });
 
@@ -202,4 +202,87 @@ test('payment start is rate limited', async () => {
     try { await startRaw(id, o.id, `rate-key-${String(i).padStart(4, '0')}`); } catch (e) { blocked = String(e.message).includes('Too many attempts'); }
   }
   assert.ok(blocked);
+});
+
+// ---- two gateways: AamarPay and SSLCOMMERZ ---------------------------------------------------
+const startWith = async (uid, orderId, gateway, key = null) => {
+  await api.admin('delete from public.rate_limits');
+  return api.rpc(uid, 'public.start_payment_attempt', [orderId, key, gateway]);
+};
+const sslOk = (a, o = {}) => ({ statusCode: '2', merTxnId: a.tranId, amount: a.amountDecimal, currency: 'BDT', pgTxnId: `BANK-${a.tranId}`, storeId: 'sslstore', payStatus: 'VALID', ...o });
+
+test('the customer picks the gateway; it is stored on the attempt and shown on the payment', async () => {
+  const o = await onlineOrder();
+  const a = await startWith(S.rahim, o.id, 'sslcommerz');
+  assert.equal(a.gateway, 'sslcommerz');
+  assert.ok(a.tranId.length <= 30, 'SSLCOMMERZ tran_id is limited to 30 characters');
+  assert.equal((await order(S.rahim, o.id)).payment.provider, 'sslcommerz');
+  assert.equal((await api.service(`select public.payment_attempt_info($1) as r`, [a.tranId])).rows[0].r.gateway, 'sslcommerz');
+  // no gateway given (older app/function) means AamarPay
+  const o2 = await onlineOrder();
+  assert.equal((await start(S.rahim, o2.id)).gateway, 'aamarpay');
+  await rejects(startWith(S.rahim, o2.id, 'paypal'), 'valid payment gateway');
+  await rejects(startWith(S.rahim, o2.id, null), 'valid payment gateway');
+});
+
+test('switching gateway on the same order works with a new key; reusing a key for another gateway is refused', async () => {
+  const o = await onlineOrder();
+  const s1 = await startWith(S.rahim, o.id, 'sslcommerz', 'switch-key-01');
+  const s2 = await startWith(S.rahim, o.id, 'sslcommerz', 'switch-key-01');
+  assert.equal(s1.tranId, s2.tranId);
+  await rejects(startWith(S.rahim, o.id, 'aamarpay', 'switch-key-01'), 'payment method changed');
+  const a = await startWith(S.rahim, o.id, 'aamarpay', 'switch-key-02');
+  assert.notEqual(a.tranId, s1.tranId);
+  assert.equal((await order(S.rahim, o.id)).payment.provider, 'aamarpay');
+});
+
+test('a verified SSLCOMMERZ payment is recorded against SSLCOMMERZ and is idempotent', async () => {
+  const o = await onlineOrder();
+  const a = await startWith(S.rahim, o.id, 'sslcommerz');
+  assert.equal((await record(a.tranId, sslOk(a), 'sslstore')).outcome, 'paid');
+  const after = await order(S.rahim, o.id);
+  assert.equal(after.payment.status, 'successful');
+  assert.equal(after.payment.provider, 'sslcommerz');
+  assert.equal(after.payment.transactionRef, `BANK-${a.tranId}`);
+  assert.equal((await record(a.tranId, sslOk(a), 'sslstore')).outcome, 'already_processed');
+});
+
+test('SSLCOMMERZ results are checked like any other: amount, currency, store and transaction id', async () => {
+  const o = await onlineOrder();
+  const a = await startWith(S.rahim, o.id, 'sslcommerz');
+  assert.equal((await record(a.tranId, sslOk(a, { amount: '1.00' }), 'sslstore')).outcome, 'mismatch');
+  const o2 = await onlineOrder();
+  const b = await startWith(S.rahim, o2.id, 'sslcommerz');
+  assert.equal((await record(b.tranId, sslOk(b, { merTxnId: 'SOMETHINGELSE' }), 'sslstore')).outcome, 'mismatch');
+  const o3 = await onlineOrder();
+  const c = await startWith(S.rahim, o3.id, 'sslcommerz');
+  assert.equal((await record(c.tranId, sslOk(c, { storeId: 'otherstore' }), 'sslstore')).outcome, 'mismatch');
+  assert.equal((await order(S.rahim, o3.id)).payment.status, 'pending');
+});
+
+test('failed SSLCOMMERZ payments can be retried, and a bank reference cannot be reused on another order', async () => {
+  const o = await onlineOrder();
+  const a = await startWith(S.rahim, o.id, 'sslcommerz');
+  assert.equal((await record(a.tranId, { statusCode: '7', merTxnId: a.tranId, payStatus: 'FAILED' }, 'sslstore')).outcome, 'failed');
+  const retry = await startWith(S.rahim, o.id, 'sslcommerz');
+  assert.notEqual(retry.tranId, a.tranId);
+  assert.equal((await record(retry.tranId, sslOk(retry, { pgTxnId: 'BANK-SHARED' }), 'sslstore')).outcome, 'paid');
+  const other = await onlineOrder();
+  const b = await startWith(S.rahim, other.id, 'sslcommerz');
+  assert.equal((await record(b.tranId, sslOk(b, { pgTxnId: 'BANK-SHARED' }), 'sslstore')).outcome, 'mismatch');
+});
+
+test('the same reference on two different gateways is not a clash', async () => {
+  const o = await onlineOrder(); const a = await startWith(S.rahim, o.id, 'sslcommerz');
+  assert.equal((await record(a.tranId, sslOk(a, { pgTxnId: 'REF-ONE' }), 'sslstore')).outcome, 'paid');
+  const o2 = await onlineOrder(); const b = await startWith(S.rahim, o2.id, 'aamarpay');
+  assert.equal((await record(b.tranId, ok(b, { pgTxnId: 'REF-ONE' }), 'aamarpaytest')).outcome, 'paid');
+});
+
+test('cash on delivery can never carry an online gateway, and clients cannot edit the provider', async () => {
+  const cod = await placeOrder(api, S.rahim, [line(S.buttons)]);
+  await rejects(startWith(S.rahim, cod.id, 'sslcommerz'), 'Cash on Delivery');
+  await rejects(api.admin(`update public.payments set provider = 'sslcommerz' where order_id = $1`, [cod.id]), 'payments_provider_matches_method');
+  const o = await onlineOrder();
+  await rejects(api.user(S.rahim)(`update public.payments set provider='sslcommerz' where order_id=$1`, [o.id]), 'permission denied');
 });

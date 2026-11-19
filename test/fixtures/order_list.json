@@ -47,7 +47,8 @@
     "shippingAddress": "House 12, Road 4, Gazipur",
     "productDiscountMinor": 0,
     "voucherDiscountMinor": 0,
-    "customerDiscountMinor": 4000
+    "customerDiscountMinor": 4000,
+    "refund": null
   },
   {
     "id": "2eea558a-03c3-4a64-9fbc-49edc68a9b22",
@@ -107,7 +108,8 @@
     "shippingAddress": "House 12, Road 4, Gazipur",
     "productDiscountMinor": 4500,
     "voucherDiscountMinor": 0,
-    "customerDiscountMinor": 0
+    "customerDiscountMinor": 0,
+    "refund": null
   },
   {
     "id": "c00e391a-fef3-470b-a5b8-c4194e492c0a",
@@ -191,6 +193,7 @@
     "shippingAddress": "House 12, Road 4, Gazipur",
     "productDiscountMinor": 0,
     "voucherDiscountMinor": 0,
-    "customerDiscountMinor": 10400
+    "customerDiscountMinor": 10400,
+    "refund": null
   }
 ]

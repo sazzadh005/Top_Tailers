@@ -47,3 +47,25 @@ the server correctly uses Dhaka days (it was already Nov 7 in Dhaka). The test w
 ## 4. Environment incident
 The build sandbox's working directory was reset twice during this session. Everything not already saved to `outputs/` was lost the second time,
 so the backend and the Flutter integration were **rebuilt from the session record and re-verified from scratch**; the results above are from the rebuilt code.
+
+## Update 2026-11-11: SSLCommerz added next to AamarPay
+
+- Edge Functions `payments-initiate` / `payments-callback` now serve both gateways (`_shared/sslcommerz.ts`); migration
+  `20261110000009_multi_gateway_payments.sql` stores the gateway per attempt. The payment screen lets the customer choose.
+- **Executed here:** the TypeScript unit and handler tests (`tests/edge/sslcommerz.test.ts`, `multi_gateway.test.ts`,
+  plus the unchanged AamarPay and Cloudinary suites) all pass under Node 22 with a local type-stripping shim.
+- **Not executed here** (no SQL engine, no Flutter SDK): the new SQL tests in `tests/payments.test.mjs`, the end-to-end tests in
+  `tests/edge/payments_e2e.test.ts`, and the Dart tests (`test/payment_gateways_test.dart`, mapper tests). Run
+  `npm test` in `backend/` and `flutter analyze && flutter test`.
+- **Not exercised against the real SSLCommerz sandbox:** request/response shapes follow SSLCommerz's published API docs;
+  please do one sandbox payment end to end before going live.
+
+## Update 2026-11-10: coupon management and app icon
+
+- Added admin coupon CRUD, status switch and product/customer conditions (`lib/screens/admin/coupons_screen.dart`,
+  `lib/providers/vouchers_provider.dart`, migration `20261110000008_coupon_management.sql`).
+- New tests: `test/coupons_test.dart` (Dart), `backend/tests/coupons.test.mjs` (SQL), plus mapper tests. They were written without a
+  Flutter SDK or a SQL engine available, so they have NOT been executed; run `flutter analyze`, `flutter test` and `npm test` in `backend/`.
+- `python3 backend/tools/contract_check.py .` passes (258 keys/parameters). Fixtures for vouchers and orders were refreshed by hand to match
+  the current SQL (`refund`, `productIds`, `customerIds`); re-run `npm run fixtures` in `backend/` to regenerate them from the database.
+- Removed stale `android/.gradle` and `android/.kotlin` build caches (a Kotlin daemon error log was bundled in them; not a code problem).

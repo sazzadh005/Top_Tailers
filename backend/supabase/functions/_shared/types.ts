@@ -13,6 +13,20 @@ export interface AamarPayConfig {
   returnUrl?: string;
 }
 
+export type GatewayName = 'aamarpay' | 'sslcommerz';
+
+export interface SslCommerzConfig {
+  /** https://sandbox.sslcommerz.com (sandbox) or https://securepay.sslcommerz.com (live) */
+  baseUrl: string;
+  storeId: string;
+  /** SECRET (the "store password"). Comes from Edge Function secrets only. Never logged, never returned. */
+  storePassword: string;
+  /** Public base of this project's functions, e.g. https://<ref>.supabase.co/functions/v1 */
+  functionsBase: string;
+  /** Optional page or deep link the browser is sent to after the callback. */
+  returnUrl?: string;
+}
+
 export interface CloudinaryConfig {
   cloudName: string;
   apiKey: string;
@@ -34,6 +48,8 @@ export interface AttemptStart {
   description: string;
   paymentUrl: string | null;
   status: string;
+  /** Which gateway this attempt belongs to. Older databases omit it: that means AamarPay. */
+  gateway?: GatewayName;
 }
 
 export interface AttemptInfo {
@@ -42,6 +58,7 @@ export interface AttemptInfo {
   amountMinor: number;
   currency: string;
   status: string;
+  gateway?: GatewayName;
 }
 
 /** What the server learned from the provider's verification API. */
@@ -64,7 +81,7 @@ export interface PaymentOutcome {
 
 export interface PaymentsDb {
   /** Runs with the CUSTOMER's JWT, so ownership is enforced by the database. */
-  startAttempt(accessToken: string, orderId: string, idempotencyKey?: string): Promise<AttemptStart>;
+  startAttempt(accessToken: string, orderId: string, idempotencyKey?: string, gateway?: GatewayName): Promise<AttemptStart>;
   attachUrl(tranId: string, url: string): Promise<void>;
   attemptInfo(tranId: string): Promise<AttemptInfo | null>;
   recordResult(tranId: string, verified: VerifiedTransaction, expectedStore: string): Promise<PaymentOutcome>;

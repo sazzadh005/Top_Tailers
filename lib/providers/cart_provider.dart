@@ -32,6 +32,7 @@ class CartProvider extends ChangeNotifier {
   final Map<String, CartItem> _items = {};
   Voucher? _voucher;
   CustomerDiscount? _customerDiscount;
+  String? _customerId;
 
   List<CartItem> get items => _items.values.toList();
   bool get isEmpty => _items.isEmpty;
@@ -47,6 +48,7 @@ class CartProvider extends ChangeNotifier {
         voucher: _voucher,
         customerDiscount: _customerDiscount,
         now: _clock(),
+        customerId: _customerId,
       );
 
   /// Whether any line is a tailoring service that needs measurements.
@@ -59,6 +61,7 @@ class CartProvider extends ChangeNotifier {
 
   /// Loads the signed-in customer's discount so totals include it.
   Future<void> attachCustomer(String customerId) async {
+    _customerId = customerId;
     try {
       _customerDiscount = await _discounts.getCustomerDiscount(customerId);
     } catch (_) {
@@ -119,7 +122,8 @@ class CartProvider extends ChangeNotifier {
       return const VoucherApplyResult.failure('This voucher code is not valid.');
     }
     final lines = [for (final i in _items.values) i.toPricedLine()];
-    final evaluation = VoucherRules.evaluate(voucher, lines, now: _clock());
+    final evaluation = VoucherRules.evaluate(voucher, lines,
+        now: _clock(), customerId: _customerId);
     if (!evaluation.isValid) return VoucherApplyResult.failure(evaluation.message);
 
     _voucher = voucher;

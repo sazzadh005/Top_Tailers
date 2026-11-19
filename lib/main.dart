@@ -15,6 +15,7 @@ import 'providers/feedback_provider.dart';
 import 'providers/notifications_provider.dart';
 import 'providers/orders_provider.dart';
 import 'providers/requests_provider.dart';
+import 'providers/vouchers_provider.dart';
 import 'providers/wishlist_provider.dart';
 import 'screens/admin/admin_shell.dart';
 import 'screens/auth/login_screen.dart';
@@ -41,7 +42,7 @@ Future<void> main() async {
       url: AppConfig.supabaseUrl,
       anonKey: AppConfig.supabaseAnonKey,
     );
-  } catch (e) { 
+  } catch (e) {
     runApp(ConfigErrorApp(detail: 'Could not start the backend connection.'));
     return;
   }
@@ -79,6 +80,7 @@ class TopTailersApp extends StatelessWidget {
         ChangeNotifierProvider(
           create: (_) => NotificationsProvider(services.notifications),
         ),
+        ChangeNotifierProvider(create: (_) => VouchersProvider(services.vouchers)),
         ChangeNotifierProvider(create: (_) => FeedbackProvider(services.feedback)),
         ChangeNotifierProvider(create: (_) => RequestsProvider(services.requests)),
         ChangeNotifierProvider(

@@ -1,6 +1,7 @@
 import '../../models/app_notification.dart';
 import '../../models/app_user.dart';
 import '../../models/customer_discount.dart';
+import '../../models/deleted_customer.dart';
 import '../../models/feedback.dart';
 import '../../models/order.dart';
 import '../../models/product.dart';
@@ -65,6 +66,14 @@ class MockStore {
   final List<Voucher> vouchers = [];
   final Map<String, CustomerDiscount> customerDiscounts = {};
   final Map<String, Set<String>> wishlists = {};
+
+  /// Accounts customers deleted (kept apart from [users]).
+  final List<DeletedCustomer> deletedCustomers = [];
+
+  /// Ids of online orders still waiting for payment. Like the real backend,
+  /// the mock hides them from every list: an unpaid online checkout is not an
+  /// order yet.
+  final Set<String> draftOrderIds = {};
 
   /// idempotency key -> order id (per user), so a retried placeOrder is safe.
   final Map<String, String> idempotency = {};

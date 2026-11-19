@@ -6,10 +6,13 @@ import assert from 'node:assert/strict';
 import { freshDb, seed, line, placeOrder } from '../harness.mjs';
 import { makeInitiateHandler, makeCallbackHandler } from '../../supabase/functions/_shared/handlers.ts';
 import { mapDbError } from '../../supabase/functions/_shared/errors.ts';
-import type { PaymentsDb, AamarPayConfig } from '../../supabase/functions/_shared/types.ts';
+import type { PaymentsDb, AamarPayConfig, SslCommerzConfig } from '../../supabase/functions/_shared/types.ts';
 
 const SECRET = 'aamar-sig-key-DO-NOT-LEAK-9f2c';
 const cfg: AamarPayConfig = { baseUrl: 'https://sandbox.aamarpay.com', storeId: 'aamarpaytest', signatureKey: SECRET, functionsBase: 'https://proj.supabase.co/functions/v1' };
+
+const SSL_SECRET = 'ssl-store-pass-DO-NOT-LEAK-71ab';
+const sslCfg: SslCommerzConfig = { baseUrl: 'https://sandbox.sslcommerz.com', storeId: 'sslstore', storePassword: SSL_SECRET, functionsBase: 'https://proj.supabase.co/functions/v1' };
 
 let api: any, S: any, tokens: Record<string, string>;
 const logs: string[] = [];
@@ -21,6 +24,8 @@ const gw = {
   verifyCalls: 0,
   down: false,
   scenario: new Map<string, Record<string, unknown>>(),
+  sslInitiates: [] as Record<string, unknown>[],
+  sslScenario: new Map<string, Record<string, unknown>>(),
   fetch: async (url: string, init?: RequestInit): Promise<Response> => {
     const u = new URL(url);
     if (u.pathname === '/jsonpost.php') {
@@ -36,6 +41,20 @@ const gw = {
       const id = u.searchParams.get('request_id')!;
       return new Response(JSON.stringify(gw.scenario.get(id) ?? { mer_txnid: id, status_code: '0', pay_status: 'Pending' }));
     }
+    if (u.host === 'sandbox.sslcommerz.com' && u.pathname === '/gwprocess/v4/api.php') {
+      const f = new URLSearchParams(String(init?.body));
+      gw.sslInitiates.push(Object.fromEntries(f.entries()));
+      if (f.get('store_passwd') !== SSL_SECRET || f.get('store_id') !== 'sslstore') return new Response(JSON.stringify({ status: 'FAILED', failedreason: 'Invalid Store ID or password' }));
+      return new Response(JSON.stringify({ status: 'SUCCESS', GatewayPageURL: `https://sandbox.sslcommerz.com/EasyCheckOut/${f.get('tran_id')}` }));
+    }
+    if (u.host === 'sandbox.sslcommerz.com' && u.pathname === '/validator/api/merchantTransIDvalidationAPI.php') {
+      gw.verifyCalls++;
+      if (gw.down) throw new Error('network down');
+      if (u.searchParams.get('store_passwd') !== SSL_SECRET) return new Response(JSON.stringify({ APIConnect: 'INVALID_CREDENTIAL' }));
+      const id = u.searchParams.get('tran_id')!;
+      const row = gw.sslScenario.get(id);
+      return new Response(JSON.stringify(row ? { APIConnect: 'DONE', no_of_trans_found: 1, element: [row] } : { APIConnect: 'DONE', no_of_trans_found: 0, element: [] }));
+    }
     return new Response('not found', { status: 404 });
   },
 };
@@ -45,11 +64,11 @@ const paid = (a: { tranId: string; amountDecimal: string }, o: Record<string, un
 // ---- database adapter (the same RPCs supabase_db.ts calls) -----------------------
 const mapErr = (e: any) => mapDbError({ message: e.message, hint: e.hint, code: e.code });
 const db: PaymentsDb = {
-  async startAttempt(token, orderId, key) {
+  async startAttempt(token, orderId, key, gateway) {
     const uid = tokens[token];
     if (!uid) throw mapDbError({ message: 'Please sign in.', hint: 'UNAUTHENTICATED' });
     await api.admin('delete from public.rate_limits');
-    try { return await api.rpc(uid, 'public.start_payment_attempt', [orderId, key ?? null]); } catch (e) { throw mapErr(e); }
+    try { return await api.rpc(uid, 'public.start_payment_attempt', [orderId, key ?? null, gateway ?? 'aamarpay']); } catch (e) { throw mapErr(e); }
   },
   async attachUrl(t, u) { await api.service(`select public.attach_payment_url($1,$2)`, [t, u]); },
   async attemptInfo(t) { return (await api.service(`select public.payment_attempt_info($1) as r`, [t])).rows[0].r; },
@@ -60,8 +79,8 @@ const db: PaymentsDb = {
     try { return (await api.service(`select public.record_payment_cancel($1) as r`, [t])).rows[0].r; } catch (e) { throw mapErr(e); }
   },
 };
-const initiate = makeInitiateHandler({ cfg, db, fetch: gw.fetch });
-const callback = makeCallbackHandler({ cfg, db, fetch: gw.fetch });
+const initiate = makeInitiateHandler({ cfg, sslcommerz: sslCfg, db, fetch: gw.fetch });
+const callback = makeCallbackHandler({ cfg, sslcommerz: sslCfg, db, fetch: gw.fetch });
 
 async function capture(res: Response): Promise<Response> {
   const copy = res.clone();
@@ -276,4 +295,81 @@ test('the signature key never appears in a response, header or log', () => {
 test('admins can see attempts and review flags; customers cannot', async () => {
   assert.ok((await api.user(S.adminId)(`select * from public.payment_attempts`)).rows.length > 5);
   assert.equal((await api.user(S.rahim)(`select * from public.payment_attempts`)).rows.length, 0);
+});
+
+
+// ---- SSLCOMMERZ through the same handlers and the real SQL ---------------------------------------
+const sslPaid = (a: { tranId: string; amountDecimal: string }, o: Record<string, unknown> = {}) =>
+  ({ status: 'VALID', tran_id: a.tranId, val_id: `VAL-${a.tranId}`, amount: a.amountDecimal, bank_tran_id: `BANK-${a.tranId}`, currency_type: 'BDT', card_type: 'BKASH-BKash', ...o });
+async function beginSsl(uid = S.rahim, token = 'rahim') {
+  const o = await onlineOrder(uid);
+  const res = await capture(await initiate(startReq(token, { orderId: o.id, gateway: 'sslcommerz' })));
+  assert.equal(res.status, 200);
+  const j = await res.json();
+  return { o, tranId: j.tranId as string, j, amountDecimal: '500.00' };
+}
+
+test('SSLCOMMERZ: the session uses the stored order, and the browser redirect alone proves nothing', async () => {
+  const { o, tranId, j, amountDecimal } = await beginSsl();
+  assert.equal(j.gateway, 'sslcommerz');
+  assert.match(j.paymentUrl, /^https:\/\/sandbox\.sslcommerz\.com\/EasyCheckOut\/TTF/);
+  const sent = gw.sslInitiates.at(-1)!;
+  assert.equal(sent.total_amount, '500.00');
+  assert.equal(sent.currency, 'BDT');
+  assert.equal(sent.cus_name, 'Rahim Uddin');
+  assert.equal(sent.cus_phone, o.contactPhone);
+  assert.ok(String(sent.tran_id).length <= 30);
+  assert.equal((await getOrder(S.rahim, o.id)).payment.provider, 'sslcommerz');
+
+  // a forged success post: SSLCOMMERZ has no record, so nothing changes
+  const forged = await capture(await callback(cb(tranId, 'success', { tran_id: tranId, status: 'VALID', amount: amountDecimal, val_id: 'FORGED' })));
+  assert.equal(forged.status, 200);
+  assert.match(await forged.text(), /still waiting/);
+  assert.equal((await getOrder(S.rahim, o.id)).payment.status, 'pending');
+
+  gw.sslScenario.set(tranId, sslPaid({ tranId, amountDecimal }));
+  const real = await capture(await callback(cb(tranId, 'success', { tran_id: tranId })));
+  assert.match(await real.text(), /Payment received/);
+  const after = await getOrder(S.rahim, o.id);
+  assert.equal(after.payment.status, 'successful');
+  assert.equal(after.payment.provider, 'sslcommerz');
+  assert.equal(after.payment.transactionRef, `BANK-${tranId}`);
+  assert.equal(after.status, 'pending');
+});
+
+test('SSLCOMMERZ: a wrong amount is never accepted, and repeated IPN calls are idempotent', async () => {
+  const bad = await beginSsl();
+  gw.sslScenario.set(bad.tranId, sslPaid(bad, { amount: '1.00' }));
+  await capture(await callback(cb(bad.tranId, 'ipn', { tran_id: bad.tranId })));
+  assert.equal((await getOrder(S.rahim, bad.o.id)).payment.status, 'pending');
+  const good = await beginSsl();
+  gw.sslScenario.set(good.tranId, sslPaid(good));
+  for (let i = 0; i < 3; i++) assert.equal((await capture(await callback(cb(good.tranId, i ? 'ipn' : 'success', { tran_id: good.tranId })))).status, 200);
+  assert.equal((await getOrder(S.rahim, good.o.id)).payment.status, 'successful');
+});
+
+test('SSLCOMMERZ: failure, cancel and retry on the other gateway', async () => {
+  const f = await beginSsl();
+  gw.sslScenario.set(f.tranId, { status: 'FAILED', tran_id: f.tranId });
+  await capture(await callback(cb(f.tranId, 'fail', { tran_id: f.tranId })));
+  assert.equal((await getOrder(S.rahim, f.o.id)).payment.status, 'failed');
+  // the customer retries the same order with AamarPay instead
+  const res = await capture(await initiate(startReq('rahim', { orderId: f.o.id, gateway: 'aamarpay' })));
+  const a = await res.json();
+  assert.equal(res.status, 200);
+  assert.equal(a.gateway, 'aamarpay');
+  gw.scenario.set(a.tranId, paid({ tranId: a.tranId, amountDecimal: '500.00' }));
+  await capture(await callback(cb(a.tranId, 'success', { mer_txnid: a.tranId })));
+  const after = await getOrder(S.rahim, f.o.id);
+  assert.equal(after.payment.status, 'successful');
+  assert.equal(after.payment.provider, 'aamarpay');
+
+  const c = await beginSsl();
+  gw.sslScenario.set(c.tranId, { status: 'CANCELLED', tran_id: c.tranId });
+  await capture(await callback(cb(c.tranId, 'cancel', { tran_id: c.tranId })));
+  assert.equal((await getOrder(S.rahim, c.o.id)).payment.status, 'cancelled');
+});
+
+test('SSLCOMMERZ: store password never appears in a response, header or log', () => {
+  for (const text of [...captured, ...logs]) assert.ok(!text.includes(SSL_SECRET), 'store password leaked');
 });

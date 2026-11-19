@@ -5,6 +5,7 @@ import 'package:top_tailers_/core/app_exception.dart';
 import 'package:top_tailers_/core/idempotency.dart';
 import 'package:top_tailers_/models/app_user.dart';
 import 'package:top_tailers_/models/customer_summary.dart';
+import 'package:top_tailers_/models/deleted_customer.dart';
 import 'package:top_tailers_/models/measurements.dart';
 import 'package:top_tailers_/providers/customers_provider.dart';
 import 'package:top_tailers_/repositories/repositories.dart';
@@ -459,6 +460,11 @@ class _BackendLikeAuth implements AuthRepository {
   @override
   Future<List<CustomerSummary>> getCustomerSummaries({required AppUser actor}) =>
       inner.getCustomerSummaries(actor: actor);
+  @override
+  Future<void> deleteAccount() => inner.deleteAccount();
+  @override
+  Future<List<DeletedCustomer>> getDeletedCustomers({required AppUser actor}) =>
+      inner.getDeletedCustomers(actor: actor);
 }
 
 void backendIntegrationTests() {

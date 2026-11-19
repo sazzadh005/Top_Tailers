@@ -108,7 +108,7 @@ class AdminCustomerDetailScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    '$orderTotal orders in total. Counts Completed orders with confirmed payment only; cancelled orders and pending or failed online payments are excluded. Demonstration figure from mock data, not a verified financial record.',
+                    '$orderTotal orders in total. Counts every Completed order (paid online, or paid on delivery). Cancelled and refunded orders are excluded.',
                     style: textTheme.bodySmall?.copyWith(color: AppColors.muted),
                   ),
                 ],

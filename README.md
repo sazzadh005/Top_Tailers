@@ -29,6 +29,12 @@ With neither, the app shows a "Backend not configured" screen rather than preten
 | Customer | tanvir@example.com | Customer@123 | Cancelled orders (by customer and by admin) |
 | Shop Admin | admin@toptailers.com | Admin@123 | |
 
+**Coupons (admin):** Products tab -> tag icon (Discounts & Coupons) -> **Coupons** tab. The shop admin can create, edit, delete and switch
+coupons Active/Inactive, and limit each one to chosen **products** (or categories) and/or chosen **customers**. Both limits are enforced by
+the server (`compute_pricing`, `get_voucher`) and again at checkout. Backend migration: `20261110000008_coupon_management.sql` (run it after the earlier ones).
+
+**App logo:** source artwork is in `branding/`; Android (adaptive + themed), iOS, web, macOS and Windows icons are generated from it.
+
 Demonstration vouchers: `DEMO10` (10%), `DEMOFAB15` (15%, fabrics only), `DEMOFLAT100` (fixed),
 `DEMOEXPIRED` (expired), `DEMOOFF` (inactive). They exist only in mock data.
 
@@ -62,6 +68,6 @@ test/            pricing, vouchers, discounts, retention, search, spending, snap
 Key decisions
 - Money is an integer number of paisa everywhere; there is no floating-point money.
 - Orders own snapshots of contact number, address, note, measurements, prices and voucher; editing a profile never changes them.
-- Online payment uses **AamarPay** through the backend (`AamarPayGateway`): the server starts and verifies every payment. In demo mode (`USE_MOCK_DATA=true`) payment is a labelled demonstration.
+- Online payment uses **AamarPay or SSLCommerz**, chosen by the customer on the payment screen, through the backend (`SupabasePaymentGateway`): the server starts and verifies every payment with the gateway that owns it. A gateway whose secrets are not set is reported as unavailable. In demo mode (`USE_MOCK_DATA=true`) payment is a labelled demonstration.
 - The real backend is **Supabase** (see `docs/BACKEND_SETUP.md`, `docs/FEATURE_BACKEND_MAP.md`, `docs/BLOCKERS_AND_SECURITY.md`, `docs/TEST_REPORT.md`). Run with `--dart-define=SUPABASE_URL=... --dart-define=SUPABASE_ANON_KEY=...`.
 - Role-based screens are a convenience; real authorization belongs to the backend.

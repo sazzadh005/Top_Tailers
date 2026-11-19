@@ -1,4 +1,5 @@
 import '../../core/app_exception.dart';
+import '../../core/format.dart';
 import '../../core/validators.dart';
 import '../../domain/notification_retention.dart';
 import '../../domain/order_search.dart';
@@ -8,6 +9,7 @@ import '../../models/app_user.dart';
 import '../../models/cancellation.dart';
 import '../../models/order.dart';
 import '../../models/payment.dart';
+import '../../models/refund.dart';
 import '../../models/voucher.dart';
 import '../../repositories/repositories.dart';
 import 'mock_store.dart';
@@ -79,6 +81,7 @@ class MockOrderRepository implements OrderRepository {
         size: line.size,
       ));
       lines.add(PricedLine(
+        productId: product.id,
         category: product.category,
         listUnitMinor: product.priceMinor,
         unitMinor: product.effectivePriceMinor,
@@ -94,7 +97,8 @@ class MockOrderRepository implements OrderRepository {
     if (r.voucherCode != null) {
       voucher = _voucher(r.voucherCode);
       if (voucher == null) throw AppException('Voucher ${r.voucherCode} is not valid any more.');
-      final evaluation = VoucherRules.evaluate(voucher, lines, now: now);
+      final evaluation = VoucherRules.evaluate(voucher, lines,
+          now: now, customerId: r.userId);
       if (!evaluation.isValid) throw AppException(evaluation.message);
     }
 
@@ -103,6 +107,7 @@ class MockOrderRepository implements OrderRepository {
       voucher: voucher,
       customerDiscount: _store.customerDiscounts[r.userId],
       now: now,
+      customerId: r.userId,
     );
     if (breakdown.totalMinor != r.expectedTotalMinor) {
       throw AppException(
@@ -144,11 +149,16 @@ class MockOrderRepository implements OrderRepository {
     );
     _store.orders.insert(0, order);
     if (idemKey != null) _store.idempotency[idemKey] = order.id;
-    _store.notify(
-      r.userId,
-      'Order placed',
-      'Your order ${order.id} was received and is waiting for confirmation.',
-    );
+    if (r.paymentMethod == PaymentMethod.online) {
+      // Hidden until the payment is confirmed (see updatePayment).
+      _store.draftOrderIds.add(order.id);
+    } else {
+      _store.notify(
+        r.userId,
+        'Order placed',
+        'Your order ${order.id} was received and is waiting for confirmation.',
+      );
+    }
     return order;
   }
 
@@ -167,9 +177,8 @@ class MockOrderRepository implements OrderRepository {
     final error = OrderSearch.validate(query);
     if (error != null) throw AppException(error);
     // Authorization scope: customers never see anyone else's orders.
-    final scope = viewer.isAdmin
-        ? _store.orders
-        : _store.orders.where((o) => o.userId == viewer.id);
+    final visible = _store.orders.where((o) => !_store.draftOrderIds.contains(o.id));
+    final scope = viewer.isAdmin ? visible : visible.where((o) => o.userId == viewer.id);
     return OrderSearch.filter(scope, query, includeCustomerName: viewer.isAdmin);
   }
 
@@ -192,6 +201,7 @@ class MockOrderRepository implements OrderRepository {
   }) async {
     await _store.wait();
     final order = _get(orderId);
+    if (_store.draftOrderIds.contains(order.id)) throw AppException('Order not found.');
     if (order.status == OrderStatus.cancelled) {
       throw AppException('This order has already been cancelled.');
     }
@@ -219,12 +229,15 @@ class MockOrderRepository implements OrderRepository {
       ),
     );
     _put(updated);
+    final wasPaid = order.payment.method == PaymentMethod.online &&
+        order.payment.status == PaymentStatus.successful;
+    final cancelText = actor.isAdmin
+        ? 'Your order ${order.id} was cancelled by the shop. Reason: ${reason.trim()}.'
+        : 'Your order ${order.id} has been cancelled.';
     _store.notify(
       order.userId,
       'Order cancelled',
-      actor.isAdmin
-          ? 'Your order ${order.id} was cancelled by the shop. Reason: ${reason.trim()}.'
-          : 'Your order ${order.id} has been cancelled.',
+      wasPaid ? '$cancelText Your payment will be refunded by the shop.' : cancelText,
     );
     return updated;
   }
@@ -233,6 +246,7 @@ class MockOrderRepository implements OrderRepository {
   Future<AppOrder> updateStatus(String orderId, OrderStatus status) async {
     await _store.wait();
     final order = _get(orderId);
+    if (_store.draftOrderIds.contains(order.id)) throw AppException('Order not found.');
     if (order.status.next != status) {
       throw AppException(
         'An order cannot move from ${order.status.label} to ${status.label}.',
@@ -240,10 +254,9 @@ class MockOrderRepository implements OrderRepository {
     }
     final now = _store.now();
     var payment = order.payment;
-    // COD cash is collected on delivery, so completing a COD order confirms it.
-    if (status == OrderStatus.completed &&
-        payment.method == PaymentMethod.cod &&
-        payment.status != PaymentStatus.successful) {
+    // Every completed order is a paid order: COD cash is collected on delivery
+    // ("Paid on delivery"), an online order shows "Paid".
+    if (status == OrderStatus.completed && payment.status != PaymentStatus.successful) {
       payment = payment.copyWith(status: PaymentStatus.successful, updatedAt: now);
     }
     final updated = order.copyWith(
@@ -280,15 +293,99 @@ class MockOrderRepository implements OrderRepository {
     if (order.status == OrderStatus.cancelled) {
       throw AppException('This order was cancelled.');
     }
-    final updated = order.copyWith(
+    final now = _store.now();
+    var updated = order.copyWith(
       payment: order.payment.copyWith(
         status: status,
         provider: provider,
         transactionRef: transactionRef,
-        updatedAt: _store.now(),
+        updatedAt: now,
+      ),
+    );
+    if (status == PaymentStatus.successful && _store.draftOrderIds.remove(order.id)) {
+      // Payment confirmed: only now does the order really exist.
+      updated = AppOrder(
+        id: updated.id,
+        reference: updated.reference,
+        userId: updated.userId,
+        customerName: updated.customerName,
+        contactPhone: updated.contactPhone,
+        shippingAddress: updated.shippingAddress,
+        note: updated.note,
+        measurements: updated.measurements,
+        items: updated.items,
+        subtotalMinor: updated.subtotalMinor,
+        productDiscountMinor: updated.productDiscountMinor,
+        customerDiscountMinor: updated.customerDiscountMinor,
+        voucherDiscountMinor: updated.voucherDiscountMinor,
+        deliveryMinor: updated.deliveryMinor,
+        totalMinor: updated.totalMinor,
+        voucherCode: updated.voucherCode,
+        payment: updated.payment,
+        status: OrderStatus.pending,
+        orderDate: now,
+        history: [OrderEvent(status: OrderStatus.pending, at: now)],
+      );
+      _store.notify(
+        order.userId,
+        'Order placed',
+        'Your order ${order.id} was received and paid online. It is waiting for confirmation.',
+      );
+    }
+    _put(updated);
+    return updated;
+  }
+
+  @override
+  Future<void> abandonPayment(String orderId) async {
+    await _store.wait();
+    final index = _store.orderIndex(orderId);
+    if (index < 0 || !_store.draftOrderIds.contains(orderId)) return;
+    final order = _store.orders[index];
+    if (order.payment.status == PaymentStatus.pending) {
+      _store.orders[index] = order.copyWith(
+        payment: order.payment.copyWith(status: PaymentStatus.cancelled, updatedAt: _store.now()),
+      );
+    }
+  }
+
+  @override
+  Future<AppOrder> refundOrder(
+    String orderId, {
+    required AppUser actor,
+    String reference = '',
+    String note = '',
+  }) async {
+    await _store.wait();
+    if (!actor.isAdmin) throw AppException('Only the shop admin can do this.');
+    final order = _get(orderId);
+    if (_store.draftOrderIds.contains(order.id)) throw AppException('Order not found.');
+    if (order.status != OrderStatus.cancelled) {
+      throw AppException('Only cancelled orders can be refunded.');
+    }
+    if (order.payment.status == PaymentStatus.refunded) {
+      throw AppException('This order has already been refunded.');
+    }
+    if (!order.refundDue) {
+      throw AppException('There is no paid online payment to refund for this order.');
+    }
+    final now = _store.now();
+    final updated = order.copyWith(
+      payment: order.payment.copyWith(status: PaymentStatus.refunded, updatedAt: now),
+      refund: RefundRecord(
+        amountMinor: order.payment.amountMinor,
+        reference: reference.trim(),
+        note: note.trim(),
+        refundedByName: actor.name,
+        refundedAt: now,
       ),
     );
     _put(updated);
+    _store.notify(
+      order.userId,
+      'Refund processed',
+      'The shop has refunded ${formatMoney(order.payment.amountMinor)} for your cancelled order ${order.id}.',
+    );
     return updated;
   }
 }

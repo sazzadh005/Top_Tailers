@@ -5,23 +5,17 @@ import '../../models/app_user.dart';
 import '../../widgets/app_image.dart';
 
 class UserAvatar extends StatelessWidget {
-  const UserAvatar({
-    super.key,
-    required this.user,
-    this.radius = 28,
-    this.imagePath,
-  });
+  const UserAvatar({super.key, required this.user, this.radius = 28, this.imagePath});
 
   final AppUser user;
   final double radius;
 
-  /// Accepts either a local XFile or a saved remote image URL.
-  final Object? imagePath;
+  /// Overrides the saved image (used while editing, before saving).
+  final String? imagePath;
 
   @override
   Widget build(BuildContext context) {
-    final source = imagePath ?? user.profileImage;
-
+    final path = imagePath ?? user.profileImage;
     final fallback = Text(
       user.initials,
       style: TextStyle(
@@ -30,15 +24,14 @@ class UserAvatar extends StatelessWidget {
         color: Colors.white,
       ),
     );
-
     return CircleAvatar(
       radius: radius,
       backgroundColor: AppColors.burgundy,
-      child: source == null
+      child: (path == null || path.isEmpty)
           ? fallback
           : ClipOval(
               child: AppImage(
-                source: source,
+                source: path,
                 width: radius * 2,
                 height: radius * 2,
                 fallback: fallback,

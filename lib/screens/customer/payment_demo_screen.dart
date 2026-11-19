@@ -17,9 +17,12 @@ import 'order_success_screen.dart';
 /// integration must obtain the outcome from the backend after it has verified
 /// the provider's callback, never from a button in the app.
 class PaymentDemoScreen extends StatefulWidget {
-  const PaymentDemoScreen({super.key, required this.orderId});
+  const PaymentDemoScreen({super.key, required this.orderId, this.checkout = false});
 
   final String orderId;
+
+  /// True when opened from checkout for an order that is not placed until paid.
+  final bool checkout;
 
   @override
   State<PaymentDemoScreen> createState() => _PaymentDemoScreenState();
@@ -67,6 +70,11 @@ class _PaymentDemoScreenState extends State<PaymentDemoScreen> {
     setState(() => _busy = true);
     try {
       await orders.recordPayment(widget.orderId, status);
+      if (widget.checkout) {
+        // Paid: checkout places the order. Failed or cancelled: back to the cart, untouched.
+        navigator.pop(status == PaymentStatus.successful);
+        return;
+      }
       navigator.pushReplacement(
         MaterialPageRoute<void>(
           builder: (_) => OrderSuccessScreen(orderId: widget.orderId),
@@ -79,6 +87,8 @@ class _PaymentDemoScreenState extends State<PaymentDemoScreen> {
       }
     }
   }
+
+  void _cancelCheckout() => Navigator.of(context).pop(false);
 
   void _payLater() {
     Navigator.of(context).pushReplacement(
@@ -181,10 +191,16 @@ class _PaymentDemoScreenState extends State<PaymentDemoScreen> {
             label: const Text('Simulate: customer cancelled payment'),
           ),
           const SizedBox(height: 16),
-          TextButton(
-            onPressed: _busy ? null : _payLater,
-            child: const Text('Pay later (order stays placed, payment pending)'),
-          ),
+          if (widget.checkout)
+            TextButton(
+              onPressed: _busy ? null : _cancelCheckout,
+              child: const Text('Cancel payment and return to cart'),
+            )
+          else
+            TextButton(
+              onPressed: _busy ? null : _payLater,
+              child: const Text('Pay later (order stays placed, payment pending)'),
+            ),
         ],
       );
     }

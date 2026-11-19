@@ -8,7 +8,9 @@
       "isActive": true,
       "isPublic": true,
       "expiresAt": null,
-      "categories": []
+      "categories": [],
+      "productIds": [],
+      "customerIds": []
     },
     {
       "code": "DEMOFAB15",
@@ -20,7 +22,9 @@
       "expiresAt": null,
       "categories": [
         "Fabrics"
-      ]
+      ],
+      "productIds": [],
+      "customerIds": []
     }
   ],
   "banners": [

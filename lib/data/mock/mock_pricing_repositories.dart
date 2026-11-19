@@ -60,4 +60,62 @@ class MockVoucherRepository implements VoucherRepository {
     }
     return null;
   }
+
+  @override
+  Future<List<Voucher>> listAll() async {
+    await _store.wait();
+    final list = [..._store.vouchers]..sort((a, b) => a.code.compareTo(b.code));
+    return list;
+  }
+
+  @override
+  Future<Voucher> save(Voucher voucher, {required bool isNew}) async {
+    await _store.wait();
+    final code = voucher.code.trim().toUpperCase();
+    if (!RegExp(r'^[A-Z0-9_-]{3,24}$').hasMatch(code)) {
+      throw AppException('Coupon codes use 3-24 letters, numbers, - or _ only.');
+    }
+    final error = DiscountMath.validateGeneral(voucher.kind, voucher.value);
+    if (error != null) throw AppException(error);
+    final index = _store.vouchers.indexWhere((v) => v.code == code);
+    if (isNew && index >= 0) {
+      throw AppException('A coupon with this code already exists.');
+    }
+    if (!isNew && index < 0) throw AppException('This coupon no longer exists.');
+    final saved = voucher.copyWith(
+      title: voucher.title.trim().isEmpty ? code : voucher.title.trim(),
+    );
+    final normalised = Voucher(
+      code: code,
+      title: saved.title,
+      kind: saved.kind,
+      value: saved.value,
+      expiresAt: saved.expiresAt,
+      categories: saved.categories,
+      productIds: saved.productIds,
+      customerIds: saved.customerIds,
+      isActive: saved.isActive,
+      isPublic: saved.isPublic,
+    );
+    if (index >= 0) {
+      _store.vouchers[index] = normalised;
+    } else {
+      _store.vouchers.add(normalised);
+    }
+    return normalised;
+  }
+
+  @override
+  Future<void> setActive(String code, bool active) async {
+    await _store.wait();
+    final index = _store.vouchers.indexWhere((v) => v.code == code.toUpperCase());
+    if (index < 0) throw AppException('This coupon no longer exists.');
+    _store.vouchers[index] = _store.vouchers[index].copyWith(isActive: active);
+  }
+
+  @override
+  Future<void> delete(String code) async {
+    await _store.wait();
+    _store.vouchers.removeWhere((v) => v.code == code.toUpperCase());
+  }
 }

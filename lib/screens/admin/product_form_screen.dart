@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:image_picker/image_picker.dart';
 
 
 import '../../app/app_services.dart';
@@ -69,7 +68,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   late bool _requiresMeasurements;
   late bool _discountEnabled;
   late DiscountKind _discountKind;
-  late List<Object> _images;
+  late List<String> _images;
 
   /// Cloudinary public id for each already-uploaded image URL.
   final Map<String, String> _publicIds = {};
@@ -107,7 +106,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     _availability = p?.availability ?? true;
     _featured = p?.isFeatured ?? false;
     _requiresMeasurements = p?.requiresMeasurements ?? false;
-    _images = List<Object>.of(p?.imagePaths ?? const []);
+    _images = List<String>.of(p?.imagePaths ?? const []);
     if (p != null) {
       for (var i = 0; i < p.imagePaths.length && i < p.imagePublicIds.length; i++) {
         _publicIds[p.imagePaths[i]] = p.imagePublicIds[i];
@@ -145,12 +144,8 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       showAppSnack(context, 'You can add up to 4 images.', error: true);
       return;
     }
-
-    final image = await pickImagePath(context);
-
-    if (image != null && mounted) {
-      setState(() => _images.add(image));
-    }
+    final path = await pickImagePath(context);
+    if (path != null && mounted) setState(() => _images.add(path));
   }
 
   Future<void> _save() async {
@@ -213,29 +208,21 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     final urls = <String>[];
     final publicIds = <String>[];
     try {
-        for (var i = 0; i < _images.length; i++) {
-          final image = _images[i];
-
-          if (image is String && AppImage.isRemote(image)) {
-            urls.add(image);
-            publicIds.add(_publicIds[image] ?? '');
-            continue;
-          }
-
-          if (image is! XFile) continue;
-
-          setState(() => _status = 'Uploading image ${i + 1} of ${_images.length}...');
-
-          final up = await uploader.uploadProductImage(image);
-
-          if (!mounted) return;
-
-          _publicIds[up.url] = up.publicId;
-          setState(() => _images[i] = up.url);
-
-          urls.add(up.url);
-          publicIds.add(up.publicId);
+      for (var i = 0; i < _images.length; i++) {
+        final path = _images[i];
+        if (AppImage.isRemote(path)) {
+          urls.add(path);
+          publicIds.add(_publicIds[path] ?? '');
+          continue;
         }
+        setState(() => _status = 'Uploading image ${i + 1} of ${_images.length}...');
+        final up = await uploader.uploadProductImage(path);
+        if (!mounted) return;
+        _publicIds[up.url] = up.publicId;
+        setState(() => _images[i] = up.url);
+        urls.add(up.url);
+        publicIds.add(up.publicId);
+      }
     } catch (e) {
       if (mounted) {
         showAppSnack(context, errorText(e), error: true);
@@ -316,40 +303,17 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                           children: [
                             ClipRRect(
                               borderRadius: BorderRadius.circular(12),
-                              child: _images[i] is XFile
-                                  ? FutureBuilder(
-                                      future: (_images[i] as XFile).readAsBytes(),
-                                      builder: (context, snapshot) {
-                                        if (snapshot.hasData) {
-                                          return Image.memory(
-                                            snapshot.data!,
-                                            height: 92,
-                                            width: 92,
-                                            fit: BoxFit.cover,
-                                          );
-                                        }
-
-                                        return Container(
-                                          height: 92,
-                                          width: 92,
-                                          color: AppColors.border,
-                                          child: const Center(
-                                            child: CircularProgressIndicator(),
-                                          ),
-                                        );
-                                      },
-                                    )
-                                  : AppImage(
-                                      source: _images[i] as String,
-                                      height: 92,
-                                      width: 92,
-                                      fallback: Container(
-                                        height: 92,
-                                        width: 92,
-                                        color: AppColors.border,
-                                        child: const Icon(Icons.broken_image_outlined),
-                                      ),
-                                    ),
+                              child: AppImage(
+                                source: _images[i],
+                                height: 92,
+                                width: 92,
+                                fallback: Container(
+                                  height: 92,
+                                  width: 92,
+                                  color: AppColors.border,
+                                  child: const Icon(Icons.broken_image_outlined),
+                                ),
+                              ),
                             ),
                             Positioned(
                               right: 2,

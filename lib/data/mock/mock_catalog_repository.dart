@@ -123,6 +123,7 @@ class MockCatalogRepository implements CatalogRepository {
           .where((v) =>
               v.isPublic &&
               v.isActive &&
+              !v.isCustomerRestricted &&
               (v.expiresAt == null || now.isBefore(v.expiresAt!)))
           .toList(),
     );

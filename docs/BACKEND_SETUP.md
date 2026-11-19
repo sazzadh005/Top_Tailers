@@ -1,4 +1,4 @@
-# Backend setup (Supabase + AamarPay + Cloudinary)
+# Backend setup (Supabase + AamarPay + SSLCommerz + Cloudinary)
 
 This is the order to do things in. Nothing here has been run against your cloud account: the
 code is verified locally (see `TEST_REPORT.md`), and these steps are what you do to deploy it.
@@ -57,6 +57,11 @@ npx supabase@latest secrets set --env-file supabase/functions/.env
   signed uploads replace it.
 * **AamarPay**: store id and signature key. The sandbox values are published in AamarPay's sandbox docs;
   production values come from your approved merchant account.
+* **SSLCommerz**: `SSLCOMMERZ_STORE_ID` and `SSLCOMMERZ_STORE_PASSWORD` (your sandbox account's test credentials;
+  live ones for production with `SSLCOMMERZ_BASE_URL=https://securepay.sslcommerz.com`).
+* Customers choose between the two gateways on the payment screen. A gateway whose secrets are not set at all is
+  reported to the customer as unavailable, so you can launch with just one. A half-set gateway (id without
+  password) makes the function refuse to start, so a typo is never silently ignored.
 
 ## 6. Deploy the functions
 From `backend/`:
@@ -67,7 +72,7 @@ npx supabase@latest functions deploy cloudinary-sign
 npx supabase@latest functions deploy cloudinary-cleanup
 ```
 `config.toml` sets `verify_jwt`: on for `payments-initiate` and `cloudinary-sign`; **off** for
-`payments-callback` (AamarPay and the customer's browser call it) and `cloudinary-cleanup` (it checks an
+`payments-callback` (AamarPay, SSLCommerz and the customer's browser call it) and `cloudinary-cleanup` (it checks an
 admin login or the `x-cron-secret` header itself).
 
 ## 7. AamarPay
@@ -81,6 +86,20 @@ admin login or the `x-cron-secret` header itself).
 * Sandbox supports only bKash. For production set `AAMARPAY_BASE_URL=https://secure.aamarpay.com` and the live credentials.
 * The function verifies every payment with AamarPay's Search Transaction API and checks amount, currency,
   store and transaction id before marking anything paid. Redirect bodies are never trusted.
+
+## 7b. SSLCommerz
+* Run migration `20261110000009_multi_gateway_payments.sql` (after the earlier ones) before deploying the functions.
+* Each payment attempt sends SSLCommerz the success, fail, cancel and IPN urls automatically
+  (`.../payments-callback?tran=<id>&r=success|fail|cancel|ipn`); nothing needs registering for them. If your
+  SSLCommerz panel has a store-wide IPN setting, you can also point it at
+  `https://<ref>.supabase.co/functions/v1/payments-callback`; the per-payment `ipn_url` already covers it.
+* SSLCommerz sends the customer's browser back with a form POST. That body is never trusted: the function takes
+  only the transaction reference and asks SSLCommerz's *Transaction Query by Transaction ID* API (using the store
+  password) what happened, then the database checks amount, currency and transaction id before marking anything paid.
+* `VALID`/`VALIDATED` means paid; `FAILED`/`CANCELLED` failed; `EXPIRED` expired; anything else is "still waiting".
+  SSLCommerz marks a few card payments `risk_level = 1` (risky). This build does not hold those back; review them
+  in the SSLCommerz panel if you accept cards.
+* Refunds are made in the SSLCommerz merchant panel (using the bank transaction id shown on the order), then recorded in the app.
 
 ## 8. Cloudinary cleanup job
 Uploads that are replaced, or issued but never attached, are queued and destroyed by `cloudinary-cleanup`.

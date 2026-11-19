@@ -8,11 +8,13 @@ import '../../models/cancellation.dart';
 import '../../models/catalog_query.dart';
 import '../../models/customer_discount.dart';
 import '../../models/customer_summary.dart';
+import '../../models/deleted_customer.dart';
 import '../../models/feedback.dart';
 import '../../models/measurements.dart';
 import '../../models/order.dart';
 import '../../models/payment.dart';
 import '../../models/product.dart';
+import '../../models/refund.dart';
 import '../../models/requests.dart';
 import '../../models/voucher.dart';
 
@@ -135,9 +137,25 @@ Voucher voucherFromJson(Json j) => Voucher(
       value: _int(j['value']),
       expiresAt: j['expiresAt'] == null ? null : _dt(j['expiresAt']),
       categories: {for (final c in (j['categories'] as List? ?? const [])) c as String},
+      productIds: {for (final c in (j['productIds'] as List? ?? const [])) c as String},
+      customerIds: {for (final c in (j['customerIds'] as List? ?? const [])) c as String},
       isActive: j['isActive'] as bool,
       isPublic: j['isPublic'] as bool,
     );
+
+Map<String, dynamic> voucherToJson(Voucher v, {required bool isNew}) => {
+      'code': v.code,
+      'title': v.title,
+      'kind': v.kind.name,
+      'value': v.value,
+      'expiresAt': v.expiresAt?.toUtc().toIso8601String(),
+      'categories': v.categories.toList(),
+      'productIds': v.productIds.toList(),
+      'customerIds': v.customerIds.toList(),
+      'isActive': v.isActive,
+      'isPublic': v.isPublic,
+      'isNew': isNew,
+    };
 
 HomeContent homeFromJson(Json j) => HomeContent(
       banners: [
@@ -171,6 +189,7 @@ AppOrder orderFromJson(Json j) {
   final pay = asJson(j['payment']);
   final m = j['measurements'];
   final c = j['cancellation'];
+  final rf = j['refund'];
   return AppOrder(
     id: j['id'] as String,
     reference: j['reference'] as String,
@@ -234,6 +253,34 @@ AppOrder orderFromJson(Json j) {
             cancelledAt: _dt(c['cancelledAt']),
           )
         : null,
+    refund: rf is Map
+        ? RefundRecord(
+            amountMinor: _int(rf['amountMinor']),
+            reference: (rf['reference'] as String?) ?? '',
+            note: (rf['note'] as String?) ?? '',
+            refundedByName: (rf['refundedByName'] as String?) ?? 'Shop Admin',
+            refundedAt: _dt(rf['refundedAt']),
+          )
+        : null,
+  );
+}
+
+DeletedCustomer deletedCustomerFromJson(Json j) {
+  final d = j['customerDiscount'];
+  return DeletedCustomer(
+    id: j['id'] as String,
+    originalUserId: j['originalUserId'] as String,
+    name: j['name'] as String,
+    email: j['email'] as String,
+    phone: (j['phone'] as String?) ?? '',
+    address: (j['address'] as String?) ?? '',
+    profileImage: _str(j['profileImage']),
+    measurements: measurementsFromJson(j['measurements']),
+    discount: d is Map ? customerDiscountFromJson(asJson(d)) : null,
+    orderCount: _int(j['orderCount']),
+    lifetimeSpendingMinor: _int(j['lifetimeSpendingMinor']),
+    accountCreatedAt: _dt(j['accountCreatedAt']),
+    deletedAt: _dt(j['deletedAt']),
   );
 }
 

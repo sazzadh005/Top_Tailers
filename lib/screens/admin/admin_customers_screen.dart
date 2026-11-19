@@ -10,6 +10,7 @@ import '../../providers/orders_provider.dart';
 import '../../widgets/common.dart';
 import '../shared/user_avatar.dart';
 import 'admin_customer_detail_screen.dart';
+import 'deleted_customers_screen.dart';
 import 'discounts_screen.dart';
 
 /// Admin customer list with order count, Lifetime Spending and discount status.
@@ -151,6 +152,19 @@ class _AdminCustomersScreenState extends State<AdminCustomersScreen> {
             decoration: const InputDecoration(
               hintText: 'Search customers by name, phone, email or ID',
               prefixIcon: Icon(Icons.search),
+            ),
+          ),
+        ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: TextButton.icon(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const DeletedCustomersScreen()),
+              ),
+              icon: const Icon(Icons.person_off_outlined, size: 18),
+              label: const Text('Deleted accounts'),
             ),
           ),
         ),

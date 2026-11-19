@@ -14,17 +14,21 @@ import '../../providers/orders_provider.dart';
 import '../../widgets/common.dart';
 import 'order_success_screen.dart';
 
-/// Real online payment: opens AamarPay's hosted page in the browser, then asks
-/// the BACKEND what happened.
+/// Real online payment: the customer chooses AamarPay or SSLCommerz, the chosen
+/// gateway's hosted page opens in the browser, then this screen asks the
+/// BACKEND what happened.
 ///
 /// This screen never decides that a payment succeeded. It only reads the
-/// payment status the server recorded after verifying with AamarPay, so
+/// payment status the server recorded after verifying with the gateway, so
 /// closing the browser, a forged redirect or a tampered app cannot mark an
 /// order paid.
 class OnlinePaymentScreen extends StatefulWidget {
-  const OnlinePaymentScreen({super.key, required this.orderId});
+  const OnlinePaymentScreen({super.key, required this.orderId, this.checkout = false});
 
   final String orderId;
+
+  /// True when opened from checkout for an order that is not placed until paid.
+  final bool checkout;
 
   @override
   State<OnlinePaymentScreen> createState() => _OnlinePaymentScreenState();
@@ -41,6 +45,9 @@ class _OnlinePaymentScreenState extends State<OnlinePaymentScreen> with WidgetsB
   bool _launched = false;
   String? _message;
   bool _messageIsError = false;
+
+  /// The gateway the customer picked; null until they pick one.
+  PaymentProvider? _selected;
 
   static const int _maxPolls = 30; // about two minutes at 4 s
 
@@ -63,14 +70,39 @@ class _OnlinePaymentScreenState extends State<OnlinePaymentScreen> with WidgetsB
     if (state == AppLifecycleState.resumed && _launched) _check();
   }
 
+  /// The gateway to use: the customer's pick, else the one this order last used,
+  /// else the first available.
+  PaymentProvider _providerFor(OrdersProvider orders, AppOrder order) {
+    final options = orders.availableGateways;
+    final chosen = _selected;
+    if (chosen != null && options.contains(chosen)) return chosen;
+    if (options.contains(order.payment.provider)) return order.payment.provider;
+    return options.first;
+  }
+
+  void _choose(PaymentProvider provider) {
+    if (provider == _selected) return;
+    setState(() {
+      _selected = provider;
+      // A different gateway is a different payment attempt, so it needs its own key.
+      _attemptKey = newIdempotencyKey();
+      _message = null;
+    });
+  }
+
   Future<void> _pay(AppOrder order) async {
     final orders = context.read<OrdersProvider>();
+    final provider = _providerFor(orders, order);
     setState(() {
       _launching = true;
       _message = null;
     });
     try {
-      final session = await orders.startOnlinePayment(order, idempotencyKey: _attemptKey);
+      final session = await orders.startOnlinePayment(
+        order,
+        idempotencyKey: _attemptKey,
+        provider: provider,
+      );
       final url = session.redirectUrl;
       if (url == null) throw AppException('The payment page could not be opened. Please try again.');
       final opened = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
@@ -117,14 +149,24 @@ class _OnlinePaymentScreenState extends State<OnlinePaymentScreen> with WidgetsB
       if (!mounted) return;
       switch (order.payment.status) {
         case PaymentStatus.successful:
+        case PaymentStatus.refunded:
           _poll?.cancel();
-          navigator.pushReplacement(
-            MaterialPageRoute<void>(builder: (_) => OrderSuccessScreen(orderId: order.id)),
-          );
+          if (widget.checkout) {
+            navigator.pop(true);
+          } else {
+            navigator.pushReplacement(
+              MaterialPageRoute<void>(builder: (_) => OrderSuccessScreen(orderId: order.id)),
+            );
+          }
           return;
         case PaymentStatus.failed:
         case PaymentStatus.cancelled:
           _poll?.cancel();
+          if (widget.checkout) {
+            // Not paid: no order is placed. Back to checkout with the cart as it was.
+            navigator.pop(false);
+            return;
+          }
           _attemptKey = newIdempotencyKey(); // the next tap starts a fresh attempt
           setState(() {
             _message = order.payment.status == PaymentStatus.failed
@@ -152,6 +194,11 @@ class _OnlinePaymentScreenState extends State<OnlinePaymentScreen> with WidgetsB
     }
   }
 
+  void _cancelCheckout() {
+    _poll?.cancel();
+    Navigator.of(context).pop(false);
+  }
+
   void _payLater() {
     _poll?.cancel();
     Navigator.of(context).pushReplacement(
@@ -161,7 +208,8 @@ class _OnlinePaymentScreenState extends State<OnlinePaymentScreen> with WidgetsB
 
   @override
   Widget build(BuildContext context) {
-    final order = context.watch<OrdersProvider>().byId(widget.orderId);
+    final orders = context.watch<OrdersProvider>();
+    final order = orders.byId(widget.orderId);
     final textTheme = Theme.of(context).textTheme;
 
     if (order == null) {
@@ -175,6 +223,8 @@ class _OnlinePaymentScreenState extends State<OnlinePaymentScreen> with WidgetsB
       );
     }
 
+    final provider = _providerFor(orders, order);
+    final options = orders.availableGateways;
     return Scaffold(
       appBar: AppBar(title: const Text('Online payment')),
       body: SafeArea(
@@ -205,9 +255,36 @@ class _OnlinePaymentScreenState extends State<OnlinePaymentScreen> with WidgetsB
                 ),
               ),
             ),
+            if (options.length > 1) ...[
+              const SizedBox(height: 12),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Choose a payment gateway',
+                          style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 4),
+                      for (final option in options)
+                        ChoiceTile<PaymentProvider>(
+                          value: option,
+                          groupValue: provider,
+                          title: option.label,
+                          subtitle: option.description,
+                          enabled: !_launching,
+                          onChanged: _choose,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             Text(
-              'You will pay on AamarPay\u2019s secure page in your browser. This app never sees your card or wallet details. Your order is marked paid only after the payment is verified by our server.',
+              widget.checkout
+                  ? 'You will pay on ${provider.label}\u2019s secure page in your browser. This app never sees your card or wallet details. Your order is placed only after the payment is verified by our server. If you cancel or the payment does not complete, no order is placed and your cart stays as it is.'
+                  : 'You will pay on ${provider.label}\u2019s secure page in your browser. This app never sees your card or wallet details. Your order is marked paid only after the payment is verified by our server.',
               style: textTheme.bodySmall?.copyWith(color: AppColors.muted),
             ),
             if (_message != null) ...[
@@ -235,8 +312,8 @@ class _OnlinePaymentScreenState extends State<OnlinePaymentScreen> with WidgetsB
             const SizedBox(height: 20),
             PrimaryButton(
               label: order.payment.status == PaymentStatus.pending
-                  ? 'Pay with AamarPay'
-                  : 'Try payment again',
+                  ? 'Pay with ${provider.label}'
+                  : 'Try payment again with ${provider.label}',
               icon: Icons.lock_outline,
               busy: _launching,
               onPressed: () => _pay(order),
@@ -250,10 +327,16 @@ class _OnlinePaymentScreenState extends State<OnlinePaymentScreen> with WidgetsB
               label: const Text('I have paid - check status'),
             ),
             const SizedBox(height: 8),
-            TextButton(
-              onPressed: _payLater,
-              child: const Text('Pay later (the order stays placed, payment pending)'),
-            ),
+            if (widget.checkout)
+              TextButton(
+                onPressed: _cancelCheckout,
+                child: const Text('Cancel payment and return to cart'),
+              )
+            else
+              TextButton(
+                onPressed: _payLater,
+                child: const Text('Pay later (the order stays placed, payment pending)'),
+              ),
           ],
         ),
       ),

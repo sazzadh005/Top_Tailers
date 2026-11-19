@@ -13,6 +13,7 @@ import '../../providers/customers_provider.dart';
 import '../../widgets/common.dart';
 import '../../widgets/discount_editor.dart';
 import '../../widgets/product_widgets.dart';
+import 'coupons_screen.dart';
 import 'customer_discount_sheet.dart';
 
 String describeDiscount(DiscountKind kind, int value) =>
@@ -26,17 +27,17 @@ class DiscountsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Discounts'),
+          title: const Text('Discounts & Coupons'),
           bottom: const TabBar(
             labelColor: AppColors.burgundy,
             indicatorColor: AppColors.burgundy,
-            tabs: [Tab(text: 'Products'), Tab(text: 'Customers')],
+            tabs: [Tab(text: 'Products'), Tab(text: 'Customers'), Tab(text: 'Coupons')],
           ),
         ),
-        body: const TabBarView(children: [_ProductDiscounts(), _CustomerDiscounts()]),
+        body: const TabBarView(children: [_ProductDiscounts(), _CustomerDiscounts(), CouponsTab()]),
       ),
     );
   }

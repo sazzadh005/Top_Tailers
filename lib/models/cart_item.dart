@@ -34,6 +34,7 @@ class CartItem {
   }
 
   PricedLine toPricedLine() => PricedLine(
+        productId: product.id,
         category: product.category,
         listUnitMinor: listUnitMinor,
         unitMinor: unitMinor,

@@ -2,6 +2,7 @@ import '../models/app_notification.dart';
 import '../models/app_user.dart';
 import '../models/catalog_query.dart';
 import '../models/customer_summary.dart';
+import '../models/deleted_customer.dart';
 import '../models/uploaded_image.dart';
 import '../models/customer_discount.dart';
 import '../models/feedback.dart';
@@ -12,7 +13,6 @@ import '../models/product.dart';
 import '../models/requests.dart';
 import '../models/voucher.dart';
 import '../domain/order_search.dart';
-import 'package:image_picker/image_picker.dart';
 
 /// These interfaces are the seam between the UI and a future backend.
 /// Mock implementations live in lib/data/mock. A REST/Firebase implementation
@@ -57,6 +57,14 @@ abstract class AuthRepository {
   /// Admin only. Includes each customer's order count and server-calculated
   /// Lifetime Spending.
   Future<List<CustomerSummary>> getCustomerSummaries({required AppUser actor});
+
+  /// Customers only. Archives the account in the deleted-customers list, keeps
+  /// the order history and ends the session. The same email may register again
+  /// later as a brand-new customer.
+  Future<void> deleteAccount();
+
+  /// Admin only. Accounts customers deleted, with everything the shop knew.
+  Future<List<DeletedCustomer>> getDeletedCustomers({required AppUser actor});
 }
 
 abstract class CatalogRepository {
@@ -81,8 +89,21 @@ abstract class DiscountRepository {
 }
 
 abstract class VoucherRepository {
-  /// Returns null when the code is unknown.
+  /// Customer checkout. Returns null when the code is unknown. Throws
+  /// [AppException] when the code exists but is not available to this customer.
   Future<Voucher?> findByCode(String code);
+
+  /// Admin only. Every coupon, including inactive and expired ones.
+  Future<List<Voucher>> listAll();
+
+  /// Admin only. Creates ([isNew] true: throws on a duplicate code) or updates.
+  Future<Voucher> save(Voucher voucher, {required bool isNew});
+
+  /// Admin only. Switches a coupon between Active and Inactive.
+  Future<void> setActive(String code, bool active);
+
+  /// Admin only. Deletes a coupon. Placed orders keep their recorded code.
+  Future<void> delete(String code);
 }
 
 abstract class OrderRepository {
@@ -102,6 +123,18 @@ abstract class OrderRepository {
   Future<AppOrder> updateStatus(String orderId, OrderStatus status);
   Future<AppOrder> getOrder(String orderId);
 
+  /// Admin only. Records the refund of a CANCELLED order that was paid online.
+  Future<AppOrder> refundOrder(
+    String orderId, {
+    required AppUser actor,
+    String reference = '',
+    String note = '',
+  });
+
+  /// The customer left the payment page without paying. No order exists for an
+  /// unpaid online checkout, so this only closes the open payment attempt.
+  Future<void> abandonPayment(String orderId);
+
   /// DEMO ONLY. A real backend never lets a client set payment state: the
   /// server records it after verifying with the payment provider.
   Future<AppOrder> updatePayment(
@@ -118,26 +151,31 @@ abstract class NotificationRepository {
   Future<void> markAllRead(String userId);
 }
 
-/// Replaceable payment gateway. The real AamarPay implementation lives behind
-/// the backend: merchant credentials, transaction initiation, callback
+/// Replaceable payment gateway. The real gateways (AamarPay and SSLCommerz) live
+/// behind the backend: merchant credentials, transaction initiation, callback
 /// verification and payment validation never touch the app.
 abstract class PaymentGateway {
   bool get isDemo;
   String get displayName;
+
+  /// The gateways the customer can choose between, in display order.
+  List<PaymentProvider> get providers;
+
   /// [amountMinor] is for display only: a real gateway takes the amount from
-  /// the stored order on the server.
+  /// the stored order on the server. [provider] is the gateway the customer chose.
   Future<PaymentSession> initiate({
     required String orderId,
     required int amountMinor,
     String? idempotencyKey,
+    PaymentProvider provider = PaymentProvider.aamarpay,
   });
 }
 
 /// Uploads images to the image host (Cloudinary). Real uploads are authorised
 /// by a server-signed ticket; the app never holds the API secret.
 abstract class ImageUploader {
-  Future<UploadedImage> uploadProductImage(XFile image);
-  Future<UploadedImage> uploadAvatar(XFile image);
+  Future<UploadedImage> uploadProductImage(String localPath);
+  Future<UploadedImage> uploadAvatar(String localPath);
 }
 
 abstract class FeedbackRepository {

@@ -28,8 +28,10 @@ export function makeDbs(env: SupabaseEnv): { payments: PaymentsDb; media: MediaD
   }
 
   const payments: PaymentsDb = {
-    startAttempt: (token, orderId, key) =>
-      call<AttemptStart>(asUser(token), 'start_payment_attempt', { p_order_id: orderId, p_idempotency_key: key ?? null }),
+    startAttempt: (token, orderId, key, gateway) =>
+      call<AttemptStart>(asUser(token), 'start_payment_attempt', {
+        p_order_id: orderId, p_idempotency_key: key ?? null, p_gateway: gateway ?? 'aamarpay',
+      }),
     attachUrl: async (tranId, url) => { await call(service, 'attach_payment_url', { p_tran_id: tranId, p_url: url }); },
     attemptInfo: (tranId) => call<AttemptInfo | null>(service, 'payment_attempt_info', { p_tran_id: tranId }),
     recordResult: (tranId, verified: VerifiedTransaction, store) =>

@@ -1,6 +1,7 @@
 import 'cancellation.dart';
 import 'measurements.dart';
 import 'payment.dart';
+import 'refund.dart';
 
 /// Order lifecycle from the SRS: Pending -> Confirmed -> Processing ->
 /// Completed, with Cancelled as a side exit.
@@ -122,6 +123,7 @@ class AppOrder {
     required this.orderDate,
     required this.history,
     this.cancellation,
+    this.refund,
   });
 
   /// Stable identifier (a database key once a backend exists).
@@ -153,6 +155,9 @@ class AppOrder {
   final List<OrderEvent> history;
   final CancellationRecord? cancellation;
 
+  /// Present once the shop has refunded a cancelled, paid online order.
+  final RefundRecord? refund;
+
   int get itemCount => items.fold(0, (sum, item) => sum + item.quantity);
   PaymentMethod get paymentMethod => payment.method;
   int get totalDiscountMinor =>
@@ -171,11 +176,18 @@ class AppOrder {
       payment.status != PaymentStatus.successful &&
       status != OrderStatus.cancelled;
 
+  /// A cancelled order whose online payment was received but not yet refunded.
+  bool get refundDue =>
+      status == OrderStatus.cancelled &&
+      payment.method == PaymentMethod.online &&
+      payment.status == PaymentStatus.successful;
+
   AppOrder copyWith({
     OrderStatus? status,
     PaymentRecord? payment,
     List<OrderEvent>? history,
     CancellationRecord? cancellation,
+    RefundRecord? refund,
   }) {
     return AppOrder(
       id: id,
@@ -199,6 +211,7 @@ class AppOrder {
       orderDate: orderDate,
       history: history ?? this.history,
       cancellation: cancellation ?? this.cancellation,
+      refund: refund ?? this.refund,
     );
   }
 }

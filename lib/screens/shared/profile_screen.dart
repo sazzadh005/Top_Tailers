@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/app_exception.dart';
 import '../../core/format.dart';
 import '../../core/theme.dart';
 import '../../providers/auth_provider.dart';
@@ -11,6 +12,7 @@ import '../../providers/feedback_provider.dart';
 import '../../providers/notifications_provider.dart';
 import '../../providers/orders_provider.dart';
 import '../../providers/requests_provider.dart';
+import '../../providers/vouchers_provider.dart';
 import '../../providers/wishlist_provider.dart';
 import '../../widgets/common.dart';
 import '../customer/wishlist_screen.dart';
@@ -42,6 +44,7 @@ class ProfileScreen extends StatelessWidget {
     final requests = context.read<RequestsProvider>();
     final customers = context.read<CustomersProvider>();
     final catalog = context.read<CatalogProvider>();
+    final vouchers = context.read<VouchersProvider>();
     Navigator.of(context).popUntil((route) => route.isFirst);
     cart.clear();
     orders.reset();
@@ -51,7 +54,51 @@ class ProfileScreen extends StatelessWidget {
     requests.reset();
     customers.reset();
     catalog.reset();
+    vouchers.reset();
     auth.logout();
+  }
+
+  /// Customers can delete their own account. The shop keeps the order history
+  /// and an archive entry; the same email can register again as a new customer.
+  Future<void> _deleteAccount(BuildContext context) async {
+    final ok = await confirmDialog(
+      context,
+      title: 'Delete your account?',
+      message:
+          'Your profile, saved measurements, saved items and notifications will be removed and you will be signed out. '
+          'The shop keeps a record of your past orders. You can register again with the same email at any time; it will be a new account.\n\n'
+          'Orders that are still in progress must be cancelled or completed first.',
+      confirmLabel: 'Delete account',
+      destructive: true,
+    );
+    if (!ok || !context.mounted) return;
+    final auth = context.read<AuthProvider>();
+    final cart = context.read<CartProvider>();
+    final orders = context.read<OrdersProvider>();
+    final notifications = context.read<NotificationsProvider>();
+    final wishlist = context.read<WishlistProvider>();
+    final feedback = context.read<FeedbackProvider>();
+    final requests = context.read<RequestsProvider>();
+    final customers = context.read<CustomersProvider>();
+    final catalog = context.read<CatalogProvider>();
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await auth.deleteAccount();
+    } catch (e) {
+      if (context.mounted) showAppSnack(context, errorText(e), error: true);
+      return;
+    }
+    navigator.popUntil((route) => route.isFirst);
+    cart.clear();
+    orders.reset();
+    notifications.reset();
+    wishlist.reset();
+    feedback.reset();
+    requests.reset();
+    customers.reset();
+    catalog.reset();
+    messenger.showSnackBar(const SnackBar(content: Text('Your account has been deleted.')));
   }
 
   Widget _menuTile(
@@ -189,6 +236,15 @@ class ProfileScreen extends StatelessWidget {
           icon: const Icon(Icons.logout),
           label: const Text('Log Out'),
         ),
+        if (!user.isAdmin) ...[
+          const SizedBox(height: 8),
+          TextButton.icon(
+            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+            onPressed: () => _deleteAccount(context),
+            icon: const Icon(Icons.delete_outline),
+            label: const Text('Delete my account'),
+          ),
+        ],
       ],
     );
   }

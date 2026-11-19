@@ -7,12 +7,14 @@ import 'discount.dart';
 /// product discount.
 class PricedLine {
   const PricedLine({
+    this.productId = '',
     required this.category,
     required this.listUnitMinor,
     required this.unitMinor,
     required this.quantity,
   });
 
+  final String productId;
   final String category;
   final int listUnitMinor;
   final int unitMinor;
@@ -23,7 +25,7 @@ class PricedLine {
   bool get hasProductDiscount => unitMinor < listUnitMinor;
 }
 
-enum VoucherIssue { empty, notFound, inactive, expired, notApplicable, emptyCart }
+enum VoucherIssue { empty, notFound, inactive, expired, notApplicable, emptyCart, notEligible }
 
 /// Result of checking a voucher against a basket.
 class VoucherEvaluation {
@@ -41,11 +43,16 @@ class VoucherEvaluation {
 
 /// Order-level discounts only apply to lines that have NO product discount, so
 /// the same item is never discounted twice.
-int _eligibleBase(List<PricedLine> lines, Set<String> categories) {
+int _eligibleBase(
+  List<PricedLine> lines,
+  Set<String> categories, [
+  Set<String> productIds = const {},
+]) {
   var sum = 0;
   for (final line in lines) {
     if (line.hasProductDiscount) continue;
     if (categories.isNotEmpty && !categories.contains(line.category)) continue;
+    if (productIds.isNotEmpty && !productIds.contains(line.productId)) continue;
     sum += line.totalMinor;
   }
   return sum;
@@ -59,6 +66,7 @@ class VoucherRules {
     Voucher voucher,
     List<PricedLine> lines, {
     required DateTime now,
+    String? customerId,
   }) {
     if (!voucher.isActive) {
       return const VoucherEvaluation.invalid(
@@ -73,6 +81,12 @@ class VoucherRules {
         'This voucher has expired.',
       );
     }
+    if (!voucher.allowsCustomer(customerId)) {
+      return const VoucherEvaluation.invalid(
+        VoucherIssue.notEligible,
+        'This voucher is not available for your account.',
+      );
+    }
     if (lines.isEmpty) {
       return const VoucherEvaluation.invalid(
         VoucherIssue.emptyCart,
@@ -80,10 +94,12 @@ class VoucherRules {
       );
     }
 
-    final base = _eligibleBase(lines, voucher.categories);
+    final base = _eligibleBase(lines, voucher.categories, voucher.productIds);
     if (base <= 0) {
       final names = voucher.categories.join(', ');
-      final scope = names.isEmpty ? '' : ' in $names';
+      final scope = voucher.productIds.isNotEmpty
+          ? ' for this voucher'
+          : (names.isEmpty ? '' : ' in $names');
       return VoucherEvaluation.invalid(
         VoucherIssue.notApplicable,
         'No eligible items$scope. Vouchers do not apply to items that already have a discount.',
@@ -174,6 +190,7 @@ class PricingService {
     Voucher? voucher,
     CustomerDiscount? customerDiscount,
     DateTime? now,
+    String? customerId,
     DeliveryPolicy delivery = DeliveryPolicy.none,
   }) {
     final subtotal = lines.fold<int>(0, (s, l) => s + l.listTotalMinor);
@@ -186,7 +203,8 @@ class PricingService {
     String? voucherNote;
     if (voucher != null) {
       final evaluation =
-          VoucherRules.evaluate(voucher, lines, now: now ?? DateTime.now());
+          VoucherRules.evaluate(voucher, lines,
+              now: now ?? DateTime.now(), customerId: customerId);
       if (evaluation.isValid) {
         voucherAmount = evaluation.discountMinor;
       } else {

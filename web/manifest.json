@@ -1,11 +1,11 @@
 {
-    "name": "top_tailers_",
-    "short_name": "top_tailers_",
+    "name": "Top Tailers & Fabrics",
+    "short_name": "Top Tailers",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#7B1E3A",
+    "theme_color": "#7B1E3A",
+    "description": "Fine fabrics. Perfect tailoring.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

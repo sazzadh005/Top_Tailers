@@ -1,20 +1,12 @@
 import { initiatePayment, verifyTransaction } from './aamarpay.ts';
 import { createUploadTicket, destroyAsset } from './cloudinary.ts';
+import * as sslcommerz from './sslcommerz.ts';
 import {
-  AamarPayConfig, CloudinaryConfig, FetchFn, HttpError, MediaDb, PaymentOutcome, PaymentsDb,
+  AamarPayConfig, CloudinaryConfig, FetchFn, GatewayName, HttpError, MediaDb, PaymentOutcome, PaymentsDb,
+  SslCommerzConfig, VerifiedTransaction,
 } from './types.ts';
 
-const CORS_HEADERS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-supabase-api-version',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-};
-
-const JSON_HEADERS = {
-  ...CORS_HEADERS,
-  'Content-Type': 'application/json; charset=utf-8',
-  'Cache-Control': 'no-store',
-};
+const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
 
 export function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
@@ -59,10 +51,15 @@ const IDEM = /^[A-Za-z0-9_-]{8,64}$/;
 const TRAN = /^[A-Za-z0-9]{8,32}$/;
 
 // ------------------------------------------------------- payments-initiate
-export interface InitiateDeps { cfg: AamarPayConfig; db: PaymentsDb; fetch: FetchFn }
+/**
+ * `cfg` is the AamarPay configuration and `sslcommerz` the SSLCOMMERZ one. Either
+ * may be missing: that gateway is then reported as unavailable instead of failing.
+ */
+export interface InitiateDeps { cfg?: AamarPayConfig; sslcommerz?: SslCommerzConfig; db: PaymentsDb; fetch: FetchFn }
 
 /**
- * Authenticated customer starts an online payment for THEIR order. The amount,
+ * Authenticated customer starts an online payment for THEIR order with the
+ * gateway they chose ("aamarpay", the default, or "sslcommerz"). The amount,
  * name and phone come from the stored order; nothing about money is read from
  * the request.
  */
@@ -77,13 +74,24 @@ export function makeInitiateHandler(deps: InitiateDeps) {
       const key = body.idempotencyKey === undefined ? undefined : String(body.idempotencyKey);
       if (key !== undefined && !IDEM.test(key)) throw new HttpError(400, 'IDEMPOTENCY_INVALID', 'Invalid idempotency key.');
 
-      const info = await deps.db.startAttempt(token, orderId, key);
-      if (info.paymentUrl && info.status === 'initiated') {
-        return json({ paymentUrl: info.paymentUrl, tranId: info.tranId, amountMinor: info.amountMinor, currency: info.currency });
+      const gateway = body.gateway === undefined || body.gateway === null ? 'aamarpay' : String(body.gateway);
+      if (gateway !== 'aamarpay' && gateway !== 'sslcommerz') {
+        throw new HttpError(400, 'GATEWAY_INVALID', 'Choose a valid payment gateway.');
       }
-      const url = await initiatePayment(deps.fetch, deps.cfg, info, info.customerAddress);
+      // Checked BEFORE an attempt is created, so an unavailable gateway leaves no trace.
+      if ((gateway === 'sslcommerz' && !deps.sslcommerz) || (gateway === 'aamarpay' && !deps.cfg)) {
+        throw new HttpError(503, 'GATEWAY_UNAVAILABLE', 'This payment method is not available right now. Please choose another one.');
+      }
+
+      const info = await deps.db.startAttempt(token, orderId, key, gateway);
+      const reply = (url: string) =>
+        json({ paymentUrl: url, tranId: info.tranId, amountMinor: info.amountMinor, currency: info.currency, gateway });
+      if (info.paymentUrl && info.status === 'initiated') return reply(info.paymentUrl);
+      const url = gateway === 'sslcommerz'
+        ? await sslcommerz.initiatePayment(deps.fetch, deps.sslcommerz!, info, info.customerAddress)
+        : await initiatePayment(deps.fetch, deps.cfg!, info, info.customerAddress);
       await deps.db.attachUrl(info.tranId, url);
-      return json({ paymentUrl: url, tranId: info.tranId, amountMinor: info.amountMinor, currency: info.currency });
+      return reply(url);
     } catch (e) {
       return errorResponse(e);
     }
@@ -91,7 +99,7 @@ export function makeInitiateHandler(deps: InitiateDeps) {
 }
 
 // ------------------------------------------------------- payments-callback
-export interface CallbackDeps { cfg: AamarPayConfig; db: PaymentsDb; fetch: FetchFn }
+export interface CallbackDeps { cfg?: AamarPayConfig; sslcommerz?: SslCommerzConfig; db: PaymentsDb; fetch: FetchFn }
 
 const MESSAGES: Record<string, string> = {
   paid: 'Payment received. You can close this page and return to the Top Tailers app.',
@@ -111,19 +119,24 @@ async function readBodyTran(req: Request): Promise<string | undefined> {
   if (len > 65536) return undefined;
   const ct = req.headers.get('content-type') ?? '';
   try {
-    if (ct.includes('application/x-www-form-urlencoded')) return new URLSearchParams(await req.text()).get('mer_txnid') ?? undefined;
+    // AamarPay posts mer_txnid, SSLCOMMERZ posts tran_id.
+    if (ct.includes('application/x-www-form-urlencoded')) {
+      const p = new URLSearchParams(await req.text());
+      return p.get('mer_txnid') ?? p.get('tran_id') ?? undefined;
+    }
     if (ct.includes('application/json')) {
       const j = await req.json() as Record<string, unknown>;
-      return typeof j.mer_txnid === 'string' ? j.mer_txnid : undefined;
+      if (typeof j.mer_txnid === 'string') return j.mer_txnid;
+      return typeof j.tran_id === 'string' ? j.tran_id : undefined;
     }
   } catch { /* ignore malformed bodies */ }
   return undefined;
 }
 
-function reply(cfg: AamarPayConfig, out: PaymentOutcome, status = 200): Response {
-  if (cfg.returnUrl && status === 200) {
-    const sep = cfg.returnUrl.includes('?') ? '&' : '?';
-    const loc = `${cfg.returnUrl}${sep}order=${encodeURIComponent(out.orderId ?? '')}&result=${encodeURIComponent(out.outcome)}`;
+function reply(returnUrl: string | undefined, out: PaymentOutcome, status = 200): Response {
+  if (returnUrl && status === 200) {
+    const sep = returnUrl.includes('?') ? '&' : '?';
+    const loc = `${returnUrl}${sep}order=${encodeURIComponent(out.orderId ?? '')}&result=${encodeURIComponent(out.outcome)}`;
     return new Response(null, { status: 303, headers: { Location: loc } });
   }
   return new Response(MESSAGES[out.outcome] ?? MESSAGES.pending, {
@@ -132,10 +145,12 @@ function reply(cfg: AamarPayConfig, out: PaymentOutcome, status = 200): Response
 }
 
 /**
- * Public endpoint for AamarPay's success/fail redirects, cancel redirect and IPN.
- * NOTHING in the request is trusted except the transaction reference. The
- * outcome always comes from AamarPay's Search Transaction API, and the database
- * re-checks amount, currency, store and transaction id before marking a payment paid.
+ * Public endpoint for the gateways' success/fail redirects, cancel redirect and IPN
+ * (AamarPay and SSLCOMMERZ). NOTHING in the request is trusted except the
+ * transaction reference. The gateway that owns the attempt (stored in the
+ * database, not taken from the request) is asked directly for the outcome, and the
+ * database re-checks amount, currency, store and transaction id before marking a
+ * payment paid.
  */
 export function makeCallbackHandler(deps: CallbackDeps) {
   return async (req: Request): Promise<Response> => {
@@ -148,23 +163,34 @@ export function makeCallbackHandler(deps: CallbackDeps) {
 
       const info = await deps.db.attemptInfo(tranId);
       if (!info) throw new HttpError(404, 'PAYMENT_UNKNOWN', 'Unknown payment reference.');
+      const gateway: GatewayName = info.gateway === 'sslcommerz' ? 'sslcommerz' : 'aamarpay';
+      const returnUrl = deps.cfg?.returnUrl ?? deps.sslcommerz?.returnUrl;
 
       let outcome: PaymentOutcome;
       try {
-        const verified = await verifyTransaction(deps.fetch, deps.cfg, tranId);
+        let verified: VerifiedTransaction; let storeId: string;
+        if (gateway === 'sslcommerz') {
+          if (!deps.sslcommerz) throw new HttpError(503, 'GATEWAY_UNAVAILABLE', 'This payment method is not available right now.');
+          verified = await sslcommerz.verifyTransaction(deps.fetch, deps.sslcommerz, tranId);
+          storeId = deps.sslcommerz.storeId;
+        } else {
+          if (!deps.cfg) throw new HttpError(503, 'GATEWAY_UNAVAILABLE', 'This payment method is not available right now.');
+          verified = await verifyTransaction(deps.fetch, deps.cfg, tranId);
+          storeId = deps.cfg.storeId;
+        }
         if (kind === 'cancel' && verified.statusCode !== '2') {
           outcome = await deps.db.recordCancel(tranId);
         } else {
-          outcome = await deps.db.recordResult(tranId, verified, deps.cfg.storeId);
+          outcome = await deps.db.recordResult(tranId, verified, storeId);
         }
       } catch (e) {
         if (e instanceof HttpError && e.status === 502) {
           // Could not confirm with the provider: change nothing, tell the customer to check later.
-          return reply(deps.cfg, { outcome: 'pending', orderId: info.orderId }, 503);
+          return reply(returnUrl, { outcome: 'pending', orderId: info.orderId }, 503);
         }
         throw e;
       }
-      return reply(deps.cfg, { ...outcome, orderId: outcome.orderId ?? info.orderId });
+      return reply(returnUrl, { ...outcome, orderId: outcome.orderId ?? info.orderId });
     } catch (e) {
       if (e instanceof HttpError) {
         return new Response(e.message, { status: e.status, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
@@ -180,10 +206,6 @@ export interface SignDeps { cfg: CloudinaryConfig; db: MediaDb; now?: () => numb
 /** Returns a signed upload ticket. The server picks the public id, so clients cannot overwrite other assets. */
 export function makeCloudinarySignHandler(deps: SignDeps) {
   return async (req: Request): Promise<Response> => {
-    if (req.method === 'OPTIONS') {
-      return new Response('ok', { headers: CORS_HEADERS });
-    }
-
     try {
       if (req.method !== 'POST') throw new HttpError(405, 'METHOD', 'Use POST.');
       const who = await authenticate(deps.db, bearer(req));

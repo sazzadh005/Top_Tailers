@@ -9,12 +9,16 @@ import '../../models/cancellation.dart';
 import '../../models/measurements.dart';
 import '../../models/order.dart';
 import '../../models/payment.dart';
+import '../../models/refund.dart';
+import '../../providers/auth_provider.dart';
+import '../../providers/customers_provider.dart';
 import '../../providers/feedback_provider.dart';
 import '../../providers/orders_provider.dart';
 import '../../widgets/common.dart';
 import '../../widgets/measurement_form.dart';
 import '../../widgets/price_breakdown_card.dart';
 import '../../widgets/product_widgets.dart';
+import '../admin/refund_sheet.dart';
 import '../customer/payment_router.dart';
 import 'cancel_order_sheet.dart';
 import 'feedback_sheet.dart';
@@ -35,12 +39,22 @@ class OrderDetailScreen extends StatefulWidget {
 class _OrderDetailScreenState extends State<OrderDetailScreen> {
   bool _busy = false;
 
+  /// The admin's customer list shows order counts and Lifetime Spending. They
+  /// change when an order is completed, cancelled or refunded, so re-read them.
+  void _refreshCustomers() {
+    if (!widget.adminView) return;
+    final admin = context.read<AuthProvider>().user;
+    if (admin == null) return;
+    context.read<CustomersProvider>().refresh(admin).ignore();
+  }
+
   Future<void> _advance(AppOrder order, OrderStatus next) async {
     final provider = context.read<OrdersProvider>();
     setState(() => _busy = true);
     try {
       await provider.updateStatus(order.id, next);
       if (mounted) {
+        _refreshCustomers();
         showAppSnack(context, 'Order marked as ${next.label}. Customer notified.');
       }
     } catch (e) {
@@ -52,7 +66,18 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
 
   Future<void> _cancel(AppOrder order) async {
     final done = await showCancelOrderSheet(context, order: order, byAdmin: widget.adminView);
-    if (done && mounted) showAppSnack(context, 'Order cancelled');
+    if (done && mounted) {
+      _refreshCustomers();
+      showAppSnack(context, 'Order cancelled');
+    }
+  }
+
+  Future<void> _refund(AppOrder order) async {
+    final done = await showRefundSheet(context, order: order);
+    if (done && mounted) {
+      _refreshCustomers();
+      showAppSnack(context, 'Refund recorded. Customer notified.');
+    }
   }
 
   @override
@@ -123,6 +148,13 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
             // ---------------------------------------------- cancellation
             if (order.cancellation != null) ...[
               _CancellationCard(record: order.cancellation!),
+              const SizedBox(height: 12),
+            ],
+            if (order.refund != null) ...[
+              _RefundCard(record: order.refund!),
+              const SizedBox(height: 12),
+            ] else if (order.refundDue) ...[
+              _RefundDueCard(adminView: widget.adminView),
               const SizedBox(height: 12),
             ],
 
@@ -258,6 +290,12 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                       label: 'Payment method',
                       value: order.payment.method.label,
                     ),
+                    if (order.payment.provider.isHostedGateway)
+                      InfoRow(
+                        icon: Icons.account_balance_outlined,
+                        label: 'Payment gateway',
+                        value: order.payment.provider.label,
+                      ),
                     if (order.payment.isDemo)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
@@ -333,6 +371,14 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                 busy: _busy,
                 onPressed: () => _advance(order, next),
               ),
+            if (widget.adminView && order.refundDue) ...[
+              PrimaryButton(
+                label: 'Refund customer ${formatMoney(order.payment.amountMinor)}',
+                icon: Icons.currency_exchange,
+                onPressed: () => _refund(order),
+              ),
+              const SizedBox(height: 12),
+            ],
             if (canCancel) ...[
               const SizedBox(height: 12),
               OutlinedButton.icon(
@@ -398,6 +444,89 @@ class _CancellationCard extends StatelessWidget {
               icon: Icons.schedule,
               label: 'Cancelled on',
               value: formatDateTime(record.cancelledAt),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RefundDueCard extends StatelessWidget {
+  const _RefundDueCard({required this.adminView});
+
+  final bool adminView;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return Card(
+      color: AppColors.warning.withValues(alpha: 0.08),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(Icons.currency_exchange, color: AppColors.warning),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                adminView
+                    ? 'The customer paid online before this order was cancelled. A refund is due.'
+                    : 'You paid online before this order was cancelled. The shop will refund your payment.',
+                style: textTheme.bodyMedium,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RefundCard extends StatelessWidget {
+  const _RefundCard({required this.record});
+
+  final RefundRecord record;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return Card(
+      color: AppColors.info.withValues(alpha: 0.06),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.currency_exchange, color: AppColors.info),
+                const SizedBox(width: 8),
+                Text('Refunded',
+                    style: textTheme.titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w800, color: AppColors.info)),
+              ],
+            ),
+            const SizedBox(height: 10),
+            InfoRow(
+              icon: Icons.payments_outlined,
+              label: 'Amount refunded',
+              value: formatMoney(record.amountMinor),
+            ),
+            InfoRow(
+              icon: Icons.person_outline,
+              label: 'Refunded by',
+              value: record.refundedByName,
+            ),
+            if (record.reference.isNotEmpty)
+              InfoRow(icon: Icons.tag, label: 'Reference', value: record.reference),
+            if (record.note.isNotEmpty)
+              InfoRow(icon: Icons.notes, label: 'Notes', value: record.note),
+            InfoRow(
+              icon: Icons.schedule,
+              label: 'Refunded on',
+              value: formatDateTime(record.refundedAt),
             ),
           ],
         ),

@@ -382,6 +382,9 @@ class ProductCard extends StatelessWidget {
                               },
                         icon: Icon(needsChoice ? Icons.tune : Icons.add_shopping_cart),
                         color: AppColors.burgundy,
+                        style: IconButton.styleFrom(
+                          backgroundColor: AppColors.burgundy.withValues(alpha: 0.08),
+                        ),
                       ),
                     ],
                   ),

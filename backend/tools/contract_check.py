@@ -28,7 +28,7 @@ def fx(*names):
     for n in names: keys_of(json.load(open(os.path.join(fx_dir, n + '.json'))), out)
     return out
 
-ORDERS = ('order_completed', 'order_cancelled', 'order_online_paid')
+ORDERS = ('order_completed', 'order_cancelled', 'order_online_paid', 'order_refunded', 'order_online_ssl')
 MAP = {
     'userFromJson': ('user',), 'customerSummaryFromJson': ('customers',),
     'productFromJson': ('product', 'product_page', 'home'), 'productPageFromJson': ('product_page',),
@@ -95,9 +95,9 @@ for fn in ('productToJson', 'orderRequestToJson'):
 
 # RPC parameter names the repositories pass must exist as SQL parameters
 repo = open(os.path.join(root, 'lib/data/supabase/supabase_repositories.dart'), encoding='utf-8').read() + \
-       open(os.path.join(root, 'lib/data/supabase/aamarpay_gateway.dart'), encoding='utf-8').read()
+       open(os.path.join(root, 'lib/data/supabase/supabase_payment_gateway.dart'), encoding='utf-8').read()
 sig = {}
-for m in re.finditer(r"create function public\.(\w+)\((.*?)\)\s*(?:returns|language)", sql_text, re.S):
+for m in re.finditer(r"create (?:or replace )?function public\.(\w+)\((.*?)\)\s*(?:returns|language)", sql_text, re.S):
     params = re.findall(r"\b(p_\w+|p)\s+[a-z\[\]_ ]+", m.group(2))
     sig[m.group(1)] = set(params)
 for m in re.finditer(r"_rpc\.call\(\s*'(\w+)'(?:,\s*\{(.*?)\}\s*\))?", repo, re.S):

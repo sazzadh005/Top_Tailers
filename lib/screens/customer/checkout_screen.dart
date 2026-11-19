@@ -46,9 +46,11 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
   String? _measureError;
   bool _busy = false;
 
-  /// One key per checkout screen: if the network drops after the server created
-  /// the order, tapping again returns that order instead of a duplicate.
-  final String _idempotencyKey = newIdempotencyKey();
+  /// One key per checkout attempt: if the network drops after the server created
+  /// the order, tapping again returns that order instead of a duplicate. After a
+  /// payment that did not complete the key is replaced, so the next attempt is a
+  /// fresh checkout.
+  String _idempotencyKey = newIdempotencyKey();
 
   @override
   void initState() {
@@ -138,6 +140,24 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         method: _method,
         idempotencyKey: _idempotencyKey,
       );
+      if (order.payment.method == PaymentMethod.online) {
+        // Payment first: the order only exists once the payment is confirmed.
+        if (!mounted) return;
+        final paid = await _collectOnlinePayment(order.id);
+        if (!paid) {
+          // Cancelled or not completed: nothing was ordered and the cart is untouched.
+          _idempotencyKey = newIdempotencyKey();
+          if (mounted) {
+            showAppSnack(
+              context,
+              'The payment was not completed, so no order was placed. Your cart is unchanged.',
+              error: true,
+            );
+            setState(() => _busy = false);
+          }
+          return;
+        }
+      }
       cart.clear();
       // Saving the number to the profile is opt-in and never affects the
       // order, which keeps its own copy.
@@ -154,11 +174,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       }
       if (!mounted) return;
       navigator.pushReplacement(
-        MaterialPageRoute<void>(
-          builder: (routeContext) => order.payment.method == PaymentMethod.online
-              ? paymentScreenFor(routeContext, order.id)
-              : OrderSuccessScreen(orderId: order.id),
-        ),
+        MaterialPageRoute<void>(builder: (_) => OrderSuccessScreen(orderId: order.id)),
       );
     } catch (e) {
       // Cart is intentionally left untouched so the customer can retry.
@@ -167,6 +183,29 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         setState(() => _busy = false);
       }
     }
+  }
+
+  /// Opens the payment page for an unpaid online checkout. Returns true only
+  /// when the payment is confirmed by the server.
+  Future<bool> _collectOnlinePayment(String orderId) async {
+    final orders = context.read<OrdersProvider>();
+    final navigator = Navigator.of(context);
+    final result = await navigator.push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (routeContext) => paymentScreenFor(routeContext, orderId, checkout: true),
+      ),
+    );
+    if (result == true) return true;
+    // The customer left the page or the payment failed. Ask the server once more
+    // (the payment may have just completed), otherwise close the payment attempt.
+    try {
+      final fresh = await orders.refreshOrder(orderId);
+      if (fresh.payment.status == PaymentStatus.successful) return true;
+    } catch (_) {
+      // Fall through: treat as not paid.
+    }
+    await orders.abandonPayment(orderId);
+    return false;
   }
 
   Widget _section(BuildContext context, String title, IconData icon, List<Widget> children) {
@@ -385,10 +424,10 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                                 child: context.read<OrdersProvider>().isDemoGateway
                                     ? const DemoNotice(
                                         message:
-                                            'Online payment is a DEMONSTRATION here. No payment is taken and no card or wallet details are collected. Your order is placed first; payment is a separate step.',
+                                            'Online payment is a DEMONSTRATION here. No payment is taken and no card or wallet details are collected. Your order is placed only after the (simulated) payment completes.',
                                       )
                                     : Text(
-                                        'You will be taken to AamarPay\u2019s secure payment page. Your order is placed first, and it is marked paid only after the payment is verified.',
+                                        'You will choose AamarPay or SSLCommerz on the next step and pay on their secure page. Your order is placed only after the payment is verified. If you cancel or the payment does not complete, no order is placed and your cart stays as it is.',
                                         style: textTheme.bodySmall?.copyWith(color: AppColors.muted),
                                       ),
                               )
@@ -457,7 +496,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               child: PrimaryButton(
                 label: _method == PaymentMethod.cod
                     ? 'Place Order  |  ${formatMoney(b.totalMinor)}'
-                    : 'Place Order & Continue to Payment',
+                    : 'Continue to Payment  |  ${formatMoney(b.totalMinor)}',
                 icon: Icons.check,
                 busy: _busy,
                 onPressed: cart.isEmpty ? null : _placeOrder,

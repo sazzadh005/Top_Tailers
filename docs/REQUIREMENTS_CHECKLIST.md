@@ -43,7 +43,7 @@ Status key: DONE = implemented in the frontend with mock data; BACKEND = needs t
 | 14 | Cart | `cart_screen.dart` | DONE |
 | 15 | Vouchers apply/remove, messages, separate discount line | `voucher_panel.dart`, `VoucherRules` | DONE (mock vouchers) |
 | 16 | Per-order contact number | `checkout_screen.dart`, `AppOrder.contactPhone` | DONE |
-| 17 | COD + Online payment, payment states | `online_payment_screen.dart`, `AamarPayGateway`, EF `payments-*` (demo: `payment_demo_screen.dart`) | DONE in code and tests; live sandbox run still to do (see TEST_REPORT) |
+| 17 | COD + Online payment, payment states | `online_payment_screen.dart`, `SupabasePaymentGateway` (AamarPay + SSLCommerz), EF `payments-*` (demo: `payment_demo_screen.dart`) | DONE in code and tests; live sandbox run still to do (see TEST_REPORT) |
 | 18 | Customer and admin order screens | `orders_screen.dart`, `order_detail_screen.dart` | DONE |
 | 19 | Cancellation with reason, actor, timestamp; permanent record | `cancel_order_sheet.dart`, `CancellationRecord` | DONE |
 | 20 | Status timeline separate from payment status | `order_detail_screen.dart` | DONE, SRS statuses only |

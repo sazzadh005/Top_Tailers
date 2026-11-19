@@ -15,8 +15,8 @@ enable_confirmations = false
 [functions.payments-initiate]
 verify_jwt = true
 
-# Public on purpose: AamarPay and the customer's browser call it without a Supabase JWT.
-# It trusts nothing in the request; every outcome is verified server-side with AamarPay.
+# Public on purpose: AamarPay, SSLCommerz and the customer's browser call it without a Supabase JWT.
+# It trusts nothing in the request; every outcome is verified server-side with the gateway that owns the attempt.
 [functions.payments-callback]
 verify_jwt = false
 

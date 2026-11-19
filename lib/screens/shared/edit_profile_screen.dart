@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:image_picker/image_picker.dart';
 
 import '../../app/app_services.dart';
 import '../../core/app_exception.dart';
@@ -22,7 +21,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   late final TextEditingController _name;
   late final TextEditingController _phone;
   late final TextEditingController _address;
-  XFile? _newImage;
+  String? _newImage;
   bool _removeImage = false;
   bool _busy = false;
 
@@ -44,10 +43,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   }
 
   Future<void> _pickImage() async {
-    final image = await pickImagePath(context);
-    if (image != null && mounted) {
+    final path = await pickImagePath(context);
+    if (path != null && mounted) {
       setState(() {
-        _newImage = image;
+        _newImage = path;
         _removeImage = false;
       });
     }

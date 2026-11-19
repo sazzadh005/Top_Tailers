@@ -5,9 +5,9 @@ import '../repositories/repositories.dart';
 /// built and tested. It contacts no payment provider, collects no
 /// credentials and can never produce a genuine payment confirmation.
 ///
-/// The live gateway is AamarPayGateway (lib/data/supabase), which calls the
-/// backend; the backend holds the merchant credentials, initiates the
-/// transaction and verifies the provider result.
+/// The live gateway is SupabasePaymentGateway (lib/data/supabase), which calls the
+/// backend for AamarPay or SSLCommerz; the backend holds the merchant credentials,
+/// initiates the transaction and verifies the provider result.
 class DemoPaymentGateway implements PaymentGateway {
   DemoPaymentGateway({this.latency = const Duration(milliseconds: 300)});
 
@@ -21,10 +21,14 @@ class DemoPaymentGateway implements PaymentGateway {
   String get displayName => 'Demonstration gateway (no real payment)';
 
   @override
+  List<PaymentProvider> get providers => const [PaymentProvider.demo];
+
+  @override
   Future<PaymentSession> initiate({
     required String orderId,
     required int amountMinor,
     String? idempotencyKey,
+    PaymentProvider provider = PaymentProvider.aamarpay,
   }) async {
     if (latency != Duration.zero) await Future<void>.delayed(latency);
     _counter++;

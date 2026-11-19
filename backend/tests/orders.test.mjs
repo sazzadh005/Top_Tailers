@@ -294,15 +294,16 @@ test('lifetime spending counts Completed + paid orders once, excluding everythin
   const completedCod = await mk(1);   await advance(completedCod.id, 'completed');
   const cancelled = await mk(2);      await api.rpc(id, 'public.cancel_order', [cancelled.id, 'Ordered by mistake']);
   await mk(3);
-  const onlinePending = await place(id, [line(S.buttons, 4)], { paymentMethod: 'online' });
-  await advance(onlinePending.id, 'completed');
+  // An online checkout that is never paid is only a hidden draft: not an order, not counted.
+  await place(id, [line(S.buttons, 4)], { paymentMethod: 'online' });
   const onlinePaid = await place(id, [line(S.buttons, 5)], { paymentMethod: 'online' });
-  await advance(onlinePaid.id, 'completed');
   const tran = await api.rpc(id, 'public.start_payment_attempt', [onlinePaid.id]);
   await api.service(`select public.record_payment_result($1, $2::jsonb)`, [tran.tranId, JSON.stringify({ statusCode: '2', merTxnId: tran.tranId, amount: tran.amountDecimal, currency: 'BDT', pgTxnId: 'PG1' })]);
+  await advance(onlinePaid.id, 'completed');
   const me = (await admin('admin_list_customers', [])).find((c) => c.id === id);
-  assert.equal(me.orderCount, 5);
-  assert.equal(me.lifetimeSpendingMinor, 25000 + 125000, 'only completed + paid orders');
+  assert.equal(me.orderCount, 4);
+  assert.equal(me.lifetimeSpendingMinor, 25000 + 125000, 'completed orders only; every completed order is paid');
+  assert.equal((await api.admin(`select status from public.payments where order_id = $1`, [completedCod.id])).rows[0].status, 'successful', 'COD becomes paid on delivery');
 });
 
 test('the customer list is admin-only and never exposes password data', async () => {

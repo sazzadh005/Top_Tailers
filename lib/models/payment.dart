@@ -6,7 +6,7 @@ extension PaymentMethodX on PaymentMethod {
 }
 
 /// Payment state, tracked separately from the order's fulfilment status.
-enum PaymentStatus { pending, successful, failed, cancelled }
+enum PaymentStatus { pending, successful, failed, cancelled, refunded }
 
 extension PaymentStatusX on PaymentStatus {
   String get label {
@@ -19,6 +19,8 @@ extension PaymentStatusX on PaymentStatus {
         return 'Failed';
       case PaymentStatus.cancelled:
         return 'Cancelled';
+      case PaymentStatus.refunded:
+        return 'Refunded';
     }
   }
 }
@@ -27,7 +29,41 @@ extension PaymentStatusX on PaymentStatus {
 ///  - none:       cash on delivery, no gateway involved
 ///  - demo:       the frontend demonstration flow (NOT a real payment)
 ///  - aamarpay:   a payment verified server-side through AamarPay
-enum PaymentProvider { none, demo, aamarpay }
+///  - sslcommerz: a payment verified server-side through SSLCommerz
+enum PaymentProvider { none, demo, aamarpay, sslcommerz }
+
+extension PaymentProviderX on PaymentProvider {
+  /// Name shown to customers and the shop.
+  String get label {
+    switch (this) {
+      case PaymentProvider.none:
+        return 'Cash on Delivery';
+      case PaymentProvider.demo:
+        return 'Demonstration gateway';
+      case PaymentProvider.aamarpay:
+        return 'AamarPay';
+      case PaymentProvider.sslcommerz:
+        return 'SSLCommerz';
+    }
+  }
+
+  /// One-line description for the gateway chooser.
+  String get description {
+    switch (this) {
+      case PaymentProvider.aamarpay:
+        return 'bKash, Nagad, Rocket, cards and internet banking';
+      case PaymentProvider.sslcommerz:
+        return 'Cards, mobile wallets and internet banking';
+      case PaymentProvider.demo:
+        return 'Simulated payment. No money is taken.';
+      case PaymentProvider.none:
+        return 'Pay in cash when your order is delivered.';
+    }
+  }
+
+  /// True for real hosted gateways that the customer is redirected to.
+  bool get isHostedGateway => this == PaymentProvider.aamarpay || this == PaymentProvider.sslcommerz;
+}
 
 class PaymentRecord {
   const PaymentRecord({

@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Required in RELEASE builds to reach the backend, AamarPay's hosted page and Cloudinary. -->
+    <!-- Required in RELEASE builds to reach the backend, the payment gateways' hosted pages and Cloudinary. -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="Top Tailers &amp; Fabrics"
@@ -50,7 +50,7 @@
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
         </intent>
-        <!-- Lets the app open AamarPay's payment page in the browser (url_launcher). -->
+        <!-- Lets the app open AamarPay's or SSLCommerz's payment page in the browser (url_launcher). -->
         <intent>
             <action android:name="android.intent.action.VIEW"/>
             <data android:scheme="https"/>

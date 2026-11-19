@@ -35,6 +35,8 @@ class OrderSuccessScreen extends StatelessWidget {
         return 'The payment was cancelled. Your order is saved; you can complete payment later.';
       case PaymentStatus.pending:
         return 'Online payment is not completed yet. Your order is saved and waiting for payment.';
+      case PaymentStatus.refunded:
+        return 'Your online payment for this order was refunded by the shop.';
     }
   }
 

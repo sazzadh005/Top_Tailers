@@ -127,6 +127,17 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Deletes the signed-in customer's account. The shop keeps the order
+  /// history and an archive entry; the same email can register again later.
+  /// Throws [AppException] when the server refuses (e.g. orders in progress).
+  Future<void> deleteAccount() async {
+    final current = _user;
+    if (current == null || current.isAdmin) return;
+    await _repo.deleteAccount();
+    _user = null;
+    notifyListeners();
+  }
+
   void logout() {
     _user = null;
     notifyListeners();
