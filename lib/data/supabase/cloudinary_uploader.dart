@@ -1,7 +1,8 @@
 import 'dart:convert';
-import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart' show XFile;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/app_exception.dart';
@@ -28,8 +29,14 @@ class CloudinaryUploader implements ImageUploader {
   Future<UploadedImage> uploadAvatar(String localPath) => _upload(localPath, 'avatar');
 
   Future<UploadedImage> _upload(String path, String scope) async {
-    final file = File(path);
-    if (await file.length() > maxBytes) {
+    // XFile reads a file path on mobile and a blob: URL on the web (dart:io File cannot).
+    final Uint8List bytes;
+    try {
+      bytes = await XFile(path).readAsBytes();
+    } catch (_) {
+      throw AppException('Could not read the selected image. Please choose it again.');
+    }
+    if (bytes.length > maxBytes) {
       throw AppException('Image is too large. Please choose one under 5 MB.');
     }
     try {
@@ -48,7 +55,7 @@ class CloudinaryUploader implements ImageUploader {
           'overwrite': '$overwrite',
           if (overwrite) 'invalidate': 'true',
         })
-        ..files.add(await http.MultipartFile.fromPath('file', path));
+        ..files.add(http.MultipartFile.fromBytes('file', bytes, filename: 'upload'));
 
       final streamed = await _http.send(request).timeout(const Duration(seconds: 60));
       final response = await http.Response.fromStream(streamed);

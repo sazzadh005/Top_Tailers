@@ -204,6 +204,15 @@ class SupabaseCatalogRepository implements CatalogRepository {
   }
 
   @override
+  Future<SearchSuggestions> suggestSearch(String text) async {
+    final json = asJson(await _rpc.call('suggest_search', {'p_text': text, 'p_limit': 8}));
+    return SearchSuggestions(
+      products: [for (final p in asJsonList(json['products'])) productFromJson(p)],
+      categories: [for (final c in (json['categories'] as List? ?? const [])) c as String],
+    );
+  }
+
+  @override
   Future<Product?> getProduct(String id) async {
     final list = await getProductsByIds([id]);
     return list.isEmpty ? null : list.first;

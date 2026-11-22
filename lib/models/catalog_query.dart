@@ -114,3 +114,13 @@ class HomeContent {
     offers: [],
   );
 }
+
+/// Homepage live-search result: the best-matching products plus matching categories.
+class SearchSuggestions {
+  const SearchSuggestions({this.products = const [], this.categories = const []});
+
+  final List<Product> products;
+  final List<String> categories;
+
+  bool get isEmpty => products.isEmpty && categories.isEmpty;
+}

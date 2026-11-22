@@ -212,6 +212,7 @@ test('mismatched amount, currency or store reported by the gateway is never acce
     assert.match(await r.text(), /could not match/, JSON.stringify(bad));
     assert.notEqual((await getOrder(S.rahim, o.id)).payment.status, 'successful');
     assert.equal((await api.admin(`select needs_review from public.payments where order_id = $1`, [o.id])).rows[0].needs_review, true);
+    assert.equal((await api.admin(`select awaiting_payment from public.orders where id = $1`, [o.id])).rows[0].awaiting_payment, true, 'order not placed');
   }
 });
 

@@ -4,13 +4,22 @@ import 'package:flutter/services.dart';
 class AppColors {
   AppColors._();
 
-  static const Color burgundy = Color(0xFF7B1E3A);
-  static const Color burgundyDark = Color(0xFF5A1229);
-  static const Color gold = Color(0xFFC9A24B);
-  static const Color cream = Color(0xFFFAF6F0);
-  static const Color ink = Color(0xFF2B2B2B);
-  static const Color muted = Color(0xFF6B6B6B);
-  static const Color border = Color(0xFFD9D2C7);
+  // Design language: warm coffee-brown primary on a clean near-white canvas
+  // with charcoal accents. The historical constant names (burgundy, gold,
+  // cream) are kept so existing call sites keep compiling; only the values
+  // changed. `burgundy` is the brand primary, `gold` the star/rating yellow.
+  static const Color burgundy = Color(0xFFC67C4E);
+  static const Color burgundyDark = Color(0xFF9A5A31);
+  static const Color gold = Color(0xFFFBBE21);
+  static const Color cream = Color(0xFFF9F9F9);
+  static const Color ink = Color(0xFF2F2D2C);
+  static const Color muted = Color(0xFF707070);
+  static const Color border = Color(0xFFE3E3E3);
+
+  /// Charcoal used for the home header and splash.
+  static const Color dark = Color(0xFF313131);
+
+  static const Color fieldBorder = Color(0xFFEDEDED);
   static const Color success = Color(0xFF2E7D32);
   static const Color warning = Color(0xFFB26A00);
   static const Color danger = Color(0xFFC62828);
@@ -31,7 +40,7 @@ class AppTheme {
 
     OutlineInputBorder border(Color color, [double width = 1]) {
       return OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         borderSide: BorderSide(color: color, width: width),
       );
     }
@@ -76,8 +85,8 @@ class AppTheme {
         shadowColor: const Color(0x14000000),
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: const BorderSide(color: Color(0xFFF0EAE0)),
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: Color(0xFFF1F1F1)),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
@@ -85,9 +94,9 @@ class AppTheme {
         fillColor: Colors.white,
         contentPadding:
             const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-        hintStyle: const TextStyle(color: Color(0xFF9A948B)),
-        border: border(const Color(0xFFE6DFD3)),
-        enabledBorder: border(const Color(0xFFE6DFD3)),
+        hintStyle: const TextStyle(color: Color(0xFF8E8E8E)),
+        border: border(AppColors.fieldBorder),
+        enabledBorder: border(AppColors.fieldBorder),
         focusedBorder: border(AppColors.burgundy, 1.6),
         errorBorder: border(AppColors.danger),
         focusedErrorBorder: border(AppColors.danger, 1.6),
@@ -136,8 +145,8 @@ class AppTheme {
       chipTheme: ChipThemeData(
         backgroundColor: Colors.white,
         selectedColor: AppColors.burgundy,
-        side: const BorderSide(color: Color(0xFFE6DFD3)),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        side: const BorderSide(color: AppColors.fieldBorder),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         labelStyle: const TextStyle(fontWeight: FontWeight.w600),
       ),
       listTileTheme: const ListTileThemeData(
@@ -159,16 +168,16 @@ class AppTheme {
         surfaceTintColor: Colors.transparent,
         showDragHandle: true,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
-        elevation: 8,
-        shadowColor: const Color(0x1F000000),
-        height: 68,
-        indicatorColor: AppColors.burgundy.withValues(alpha: 0.12),
+        elevation: 10,
+        shadowColor: const Color(0x26000000),
+        height: 70,
+        indicatorColor: AppColors.burgundy.withValues(alpha: 0.14),
         indicatorShape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
         ),
@@ -191,14 +200,14 @@ class AppTheme {
         labelColor: AppColors.burgundy,
         unselectedLabelColor: AppColors.muted,
         indicatorColor: AppColors.burgundy,
-        dividerColor: Color(0xFFEDE6DA),
+        dividerColor: Color(0xFFEDEDED),
         labelStyle: TextStyle(fontWeight: FontWeight.w700),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
-      dividerTheme: const DividerThemeData(color: Color(0xFFEDE6DA), space: 1),
+      dividerTheme: const DividerThemeData(color: Color(0xFFEDEDED), space: 1),
     );
   }
 }

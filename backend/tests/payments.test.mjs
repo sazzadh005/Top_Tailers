@@ -95,6 +95,7 @@ test('mismatched amount, currency, transaction id or store are never accepted as
     assert.match(r.reason, new RegExp(needle, 'i'));
     assert.notEqual((await order(S.rahim, o.id)).payment.status, 'successful');
     assert.equal((await api.admin(`select needs_review from public.payments where order_id = $1`, [o.id])).rows[0].needs_review, true, 'flagged for a human');
+    assert.equal((await api.admin(`select awaiting_payment from public.orders where id = $1`, [o.id])).rows[0].awaiting_payment, true, 'an unverifiable payment never places the order');
   }
   const o = await onlineOrder();
   const a = await start(S.rahim, o.id);

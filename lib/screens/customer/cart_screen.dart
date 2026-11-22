@@ -9,6 +9,7 @@ import '../../providers/catalog_provider.dart';
 import '../../widgets/common.dart';
 import '../../widgets/price_breakdown_card.dart';
 import '../../widgets/product_widgets.dart';
+import '../../widgets/ui.dart';
 import '../../widgets/voucher_panel.dart';
 import 'checkout_screen.dart';
 
@@ -53,11 +54,10 @@ class CartScreen extends StatelessWidget {
     final seen = <String>{};
     final unique = recommended.where((p) => seen.add(p.id)).take(6).toList();
 
-    return Column(
-      children: [
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+    final wide = Breakpoints.isWide(context);
+
+    final list = ListView(
+            padding: EdgeInsets.fromLTRB(wide ? 28 : 16, 4, wide ? 20 : 16, 16),
             children: [
               Row(
                 children: [
@@ -82,9 +82,11 @@ class CartScreen extends StatelessWidget {
                 _CartTile(item: item),
                 const SizedBox(height: 12),
               ],
-              const VoucherPanel(),
-              const SizedBox(height: 12),
-              PriceBreakdownCard(breakdown: b),
+              if (!wide) ...[
+                const VoucherPanel(),
+                const SizedBox(height: 12),
+                PriceBreakdownCard(breakdown: b),
+              ],
               if (unique.isNotEmpty) ...[
                 const SizedBox(height: 4),
                 const SectionHeader(title: 'You may also like'),
@@ -102,9 +104,9 @@ class CartScreen extends StatelessWidget {
                 ),
               ],
             ],
-          ),
-        ),
-        Container(
+          );
+
+    final checkoutBar = Container(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
           decoration: const BoxDecoration(
             color: Colors.white,
@@ -140,7 +142,58 @@ class CartScreen extends StatelessWidget {
               ),
             ],
           ),
-        ),
+        );
+
+    if (wide) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: list),
+          SizedBox(
+            width: 380,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(8, 4, 28, 24),
+              children: [
+                const VoucherPanel(),
+                const SizedBox(height: 12),
+                PriceBreakdownCard(breakdown: b),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Text(
+                      'Total payable',
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodyMedium
+                          ?.copyWith(color: AppColors.muted),
+                    ),
+                    const Spacer(),
+                    Text(
+                      formatMoney(b.totalMinor),
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w800, color: AppColors.burgundy),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                PrimaryButton(
+                  label: 'Checkout',
+                  icon: Icons.arrow_forward,
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => const CheckoutScreen()),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+
+    return Column(
+      children: [
+        Expanded(child: list),
+        checkoutBar,
       ],
     );
   }

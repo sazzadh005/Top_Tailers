@@ -70,6 +70,9 @@ abstract class AuthRepository {
 abstract class CatalogRepository {
   Future<PageResult<Product>> searchProducts(ProductQuery query);
   Future<Product?> getProduct(String id);
+
+  /// Homepage live search: keyword/partial/natural-phrase suggestions from the live catalogue.
+  Future<SearchSuggestions> suggestSearch(String text);
   Future<List<Product>> getProductsByIds(List<String> ids);
   Future<HomeContent> getHome();
 

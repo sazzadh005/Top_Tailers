@@ -1,5 +1,6 @@
 import '../../core/app_exception.dart';
 import '../../domain/discount.dart';
+import '../../domain/search_suggest.dart';
 import '../../models/catalog_query.dart';
 import '../../models/product.dart';
 import '../../repositories/repositories.dart';
@@ -19,6 +20,12 @@ class MockCatalogRepository implements CatalogRepository {
         p.description.toLowerCase().contains(q) ||
         p.category.toLowerCase().contains(q) ||
         p.code.toLowerCase().contains(q);
+  }
+
+  @override
+  Future<SearchSuggestions> suggestSearch(String text) async {
+    await _store.wait();
+    return suggestProducts(_store.products, text);
   }
 
   @override

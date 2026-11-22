@@ -7,6 +7,7 @@ import '../../models/product.dart';
 import '../../providers/catalog_provider.dart';
 import '../../widgets/common.dart';
 import '../../widgets/product_widgets.dart';
+import '../../widgets/ui.dart';
 import 'discounts_screen.dart';
 import 'product_form_screen.dart';
 
@@ -23,6 +24,12 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
   final _search = TextEditingController();
   final _scroll = ScrollController();
   static final List<String> _labels = ['All', ...kCategories];
+  static const List<TableCol> _columns = [
+    TableCol('Product', 5),
+    TableCol('Category', 2),
+    TableCol('Price', 2),
+    TableCol('Status', 2),
+  ];
 
   @override
   void initState() {
@@ -68,6 +75,7 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
   @override
   Widget build(BuildContext context) {
     final catalog = context.watch<CatalogProvider>();
+    final wide = Breakpoints.isWide(context);
     final items = catalog.items;
     final selectedIndex =
         catalog.category == null ? 0 : kCategories.indexOf(catalog.category!) + 1;
@@ -101,44 +109,82 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
             : () => _openForm(),
       );
     } else {
-      body = RefreshIndicator(
-        onRefresh: () => context.read<CatalogProvider>().loadFirstPage(),
-        child: ListView.separated(
-          controller: _scroll,
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-          itemCount: items.length + 1,
-          separatorBuilder: (context, index) => const SizedBox(height: 12),
-          itemBuilder: (context, index) {
-            if (index == items.length) {
-              return Center(
-                child: catalog.loadingMore
-                    ? const Padding(
-                        padding: EdgeInsets.all(8),
-                        child: SizedBox(
-                          height: 24,
-                          width: 24,
-                          child: CircularProgressIndicator(strokeWidth: 2.5),
-                        ),
-                      )
-                    : Text(
-                        catalog.hasMore ? '' : '${catalog.total} products',
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodySmall
-                            ?.copyWith(color: AppColors.muted),
-                      ),
+      Widget footer() => Center(
+            child: catalog.loadingMore
+                ? const Padding(
+                    padding: EdgeInsets.all(8),
+                    child: SizedBox(
+                      height: 24,
+                      width: 24,
+                      child: CircularProgressIndicator(strokeWidth: 2.5),
+                    ),
+                  )
+                : Text(
+                    catalog.hasMore ? '' : '${catalog.total} products',
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodySmall
+                        ?.copyWith(color: AppColors.muted),
+                  ),
+          );
+
+      if (wide) {
+        body = RefreshIndicator(
+          onRefresh: () => context.read<CatalogProvider>().loadFirstPage(),
+          child: ListView.builder(
+            controller: _scroll,
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(28, 8, 28, 32),
+            itemCount: items.length + 2,
+            itemBuilder: (context, index) {
+              if (index == 0) {
+                return const TableHeader(columns: _columns, trailingWidth: 104);
+              }
+              if (index == items.length + 1) {
+                return Container(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  decoration: const BoxDecoration(
+                    color: Colors.white,
+                    border: Border(
+                      left: BorderSide(color: Color(0xFFF1F1F1)),
+                      right: BorderSide(color: Color(0xFFF1F1F1)),
+                      bottom: BorderSide(color: Color(0xFFF1F1F1)),
+                    ),
+                    borderRadius: BorderRadius.vertical(bottom: Radius.circular(16)),
+                  ),
+                  child: footer(),
+                );
+              }
+              final p = items[index - 1];
+              return _AdminProductRow(
+                product: p,
+                onEdit: () => _openForm(p),
+                onDelete: () => _delete(p),
               );
-            }
-            final p = items[index];
-            return _AdminProductTile(
-              product: p,
-              onEdit: () => _openForm(p),
-              onDelete: () => _delete(p),
-            );
-          },
-        ),
-      );
+            },
+          ),
+        );
+      } else {
+        body = RefreshIndicator(
+          onRefresh: () => context.read<CatalogProvider>().loadFirstPage(),
+          child: ListView.separated(
+            controller: _scroll,
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+            itemCount: items.length + 1,
+            separatorBuilder: (context, index) => const SizedBox(height: 12),
+            itemBuilder: (context, index) {
+              if (index == items.length) return footer();
+              final p = items[index];
+              return _AdminProductTile(
+                product: p,
+                onEdit: () => _openForm(p),
+                onDelete: () => _delete(p),
+              );
+            },
+          ),
+        );
+      }
     }
 
     return Scaffold(
@@ -146,37 +192,39 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+            padding: EdgeInsets.fromLTRB(wide ? 28 : 16, 8, wide ? 28 : 16, 4),
             child: Row(
               children: [
                 Expanded(
-                  child: TextField(
+                  child: AppSearchField(
                     controller: _search,
+                    hint: 'Search by product code, name or keyword',
                     onChanged: (v) => context.read<CatalogProvider>().setQuery(v),
-                    decoration: InputDecoration(
-                      hintText: 'Search by product code, name or keyword',
-                      prefixIcon: const Icon(Icons.search),
-                      suffixIcon: catalog.query.isEmpty
-                          ? null
-                          : IconButton(
-                              tooltip: 'Clear search',
-                              icon: const Icon(Icons.close),
-                              onPressed: () {
-                                _search.clear();
-                                context.read<CatalogProvider>().setQuery('');
-                              },
-                            ),
-                    ),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 12),
                 IconButton.filledTonal(
                   tooltip: 'Discounts & coupons',
                   onPressed: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(builder: (_) => const DiscountsScreen()),
                   ),
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size(56, 56),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                  ),
                   icon: const Icon(Icons.sell_outlined),
                 ),
+                if (wide) ...[
+                  const SizedBox(width: 12),
+                  FilledButton.icon(
+                    onPressed: () => _openForm(),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add product'),
+                    style: FilledButton.styleFrom(minimumSize: const Size(0, 56)),
+                  ),
+                ],
               ],
             ),
           ),
@@ -190,10 +238,117 @@ class _AdminProductsScreenState extends State<AdminProductsScreen> {
           Expanded(child: body),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openForm(),
-        icon: const Icon(Icons.add),
-        label: const Text('Add Product'),
+      floatingActionButton: wide
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => _openForm(),
+              icon: const Icon(Icons.add),
+              label: const Text('Add Product'),
+            ),
+    );
+  }
+}
+
+class _AdminProductRow extends StatelessWidget {
+  const _AdminProductRow({
+    required this.product,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final Product product;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(
+          left: BorderSide(color: Color(0xFFF1F1F1)),
+          right: BorderSide(color: Color(0xFFF1F1F1)),
+          bottom: BorderSide(color: Color(0xFFF1F1F1)),
+        ),
+      ),
+      child: InkWell(
+        onTap: onEdit,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(
+            children: [
+              Expanded(
+                flex: 5,
+                child: Row(
+                  children: [
+                    SizedBox(
+                      height: 48,
+                      width: 48,
+                      child: ProductVisual(product: product, borderRadius: 10, iconSize: 22),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            product.productName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          Text(
+                            product.code,
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodySmall
+                                ?.copyWith(color: AppColors.muted, letterSpacing: 0.3),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(flex: 2, child: Text(product.category)),
+              Expanded(
+                flex: 2,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: PriceText(product: product, showUnit: true),
+                ),
+              ),
+              Expanded(
+                flex: 2,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Pill(
+                    label: product.availability ? 'Available' : 'Unavailable',
+                    color: product.availability ? AppColors.success : AppColors.danger,
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: 104,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    IconButton(
+                      tooltip: 'Edit product',
+                      onPressed: onEdit,
+                      icon: const Icon(Icons.edit_outlined, color: AppColors.burgundy),
+                    ),
+                    IconButton(
+                      tooltip: 'Delete product',
+                      onPressed: onDelete,
+                      icon: const Icon(Icons.delete_outline, color: AppColors.danger),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

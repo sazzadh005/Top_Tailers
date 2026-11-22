@@ -9,6 +9,7 @@ import '../../providers/feedback_provider.dart';
 import '../../providers/notifications_provider.dart';
 import '../../providers/orders_provider.dart';
 import '../../providers/wishlist_provider.dart';
+import '../../widgets/ui.dart';
 import '../shared/notifications_screen.dart';
 import '../shared/orders_screen.dart';
 import '../shared/profile_screen.dart';
@@ -60,6 +61,7 @@ class _CustomerShellState extends State<CustomerShell> {
   Widget build(BuildContext context) {
     final cartCount = context.select<CartProvider, int>((c) => c.count);
     final unread = context.select<NotificationsProvider, int>((n) => n.unreadCount);
+    final wide = Breakpoints.isWide(context);
 
     return PopScope(
       // Android back from a secondary tab returns to Home before leaving.
@@ -67,23 +69,52 @@ class _CustomerShellState extends State<CustomerShell> {
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop) setState(() => _index = _homeTab);
       },
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text(_titles[_index]),
-          actions: [
-            IconButton(
-              tooltip: 'Notifications',
-              icon: Badge(
-                label: Text('$unread'),
-                isLabelVisible: unread > 0,
-                child: const Icon(Icons.notifications_outlined),
-              ),
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const NotificationsScreen()),
-              ),
+      child: AdaptiveShell(
+        title: (_index == _homeTab && wide) ? 'Home' : _titles[_index],
+        subtitle: wide ? AppStrings.tagline : null,
+        index: _index,
+        onSelect: (i) => setState(() => _index = i),
+        items: [
+          const NavItem(
+            icon: Icons.home_outlined,
+            selectedIcon: Icons.home,
+            label: 'Home',
+          ),
+          const NavItem(
+            icon: Icons.storefront_outlined,
+            selectedIcon: Icons.storefront,
+            label: 'Shop',
+          ),
+          NavItem(
+            icon: Icons.shopping_cart_outlined,
+            selectedIcon: Icons.shopping_cart,
+            label: 'Cart',
+            badge: cartCount,
+          ),
+          const NavItem(
+            icon: Icons.receipt_long_outlined,
+            selectedIcon: Icons.receipt_long,
+            label: 'Orders',
+          ),
+          const NavItem(
+            icon: Icons.person_outline,
+            selectedIcon: Icons.person,
+            label: 'Profile',
+          ),
+        ],
+        actions: [
+          IconButton(
+            tooltip: 'Notifications',
+            icon: Badge(
+              label: Text('$unread'),
+              isLabelVisible: unread > 0,
+              child: const Icon(Icons.notifications_outlined),
             ),
-          ],
-        ),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const NotificationsScreen()),
+            ),
+          ),
+        ],
         body: IndexedStack(
           index: _index,
           children: [
@@ -92,45 +123,6 @@ class _CustomerShellState extends State<CustomerShell> {
             CartScreen(onBrowse: _goToShop),
             OrdersScreen(onBrowse: _goToShop),
             const ProfileScreen(),
-          ],
-        ),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: _index,
-          onDestinationSelected: (i) => setState(() => _index = i),
-          destinations: [
-            const NavigationDestination(
-              icon: Icon(Icons.home_outlined),
-              selectedIcon: Icon(Icons.home),
-              label: 'Home',
-            ),
-            const NavigationDestination(
-              icon: Icon(Icons.storefront_outlined),
-              selectedIcon: Icon(Icons.storefront),
-              label: 'Shop',
-            ),
-            NavigationDestination(
-              icon: Badge(
-                label: Text('$cartCount'),
-                isLabelVisible: cartCount > 0,
-                child: const Icon(Icons.shopping_cart_outlined),
-              ),
-              selectedIcon: Badge(
-                label: Text('$cartCount'),
-                isLabelVisible: cartCount > 0,
-                child: const Icon(Icons.shopping_cart),
-              ),
-              label: 'Cart',
-            ),
-            const NavigationDestination(
-              icon: Icon(Icons.receipt_long_outlined),
-              selectedIcon: Icon(Icons.receipt_long),
-              label: 'Orders',
-            ),
-            const NavigationDestination(
-              icon: Icon(Icons.person_outline),
-              selectedIcon: Icon(Icons.person),
-              label: 'Profile',
-            ),
           ],
         ),
       ),

@@ -8,6 +8,7 @@ import '../../providers/customers_provider.dart';
 import '../../providers/load_state.dart';
 import '../../providers/orders_provider.dart';
 import '../../widgets/common.dart';
+import '../../widgets/ui.dart';
 import '../shared/user_avatar.dart';
 import 'admin_customer_detail_screen.dart';
 import 'deleted_customers_screen.dart';
@@ -23,6 +24,21 @@ class AdminCustomersScreen extends StatefulWidget {
 
 class _AdminCustomersScreenState extends State<AdminCustomersScreen> {
   String _query = '';
+  final TextEditingController _search = TextEditingController();
+
+  static const List<TableCol> _columns = [
+    TableCol('Customer', 4),
+    TableCol('Phone', 2),
+    TableCol('Orders', 1),
+    TableCol('Lifetime spending', 2),
+    TableCol('Discount', 2),
+  ];
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   Future<void> _refresh() async {
     final admin = context.read<AuthProvider>().user;
@@ -36,6 +52,7 @@ class _AdminCustomersScreenState extends State<AdminCustomersScreen> {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<CustomersProvider>();
+    final wide = Breakpoints.isWide(context);
     final q = _query.trim().toLowerCase();
     final customers = provider.customers.where((c) {
       if (q.isEmpty) return true;
@@ -67,98 +84,196 @@ class _AdminCustomersScreenState extends State<AdminCustomersScreen> {
             : 'Try a different name, phone, email or ID.',
       );
     } else {
-      body = RefreshIndicator(
-        onRefresh: _refresh,
-        child: ListView.separated(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-          itemCount: customers.length,
-          separatorBuilder: (context, index) => const SizedBox(height: 12),
-          itemBuilder: (context, index) {
-            final c = customers[index];
-            final summary = provider.summaryFor(c.id);
-            final orderCount = summary?.orderCount ?? 0;
-            final spending = summary?.lifetimeSpendingMinor ?? 0;
-            final discount = provider.discountFor(c.id);
-            return Card(
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => AdminCustomerDetailScreen(customerId: c.id),
+      void open(String id) => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => AdminCustomerDetailScreen(customerId: id),
+            ),
+          );
+
+      if (wide) {
+        body = RefreshIndicator(
+          onRefresh: _refresh,
+          child: ListView.builder(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(28, 8, 28, 24),
+            itemCount: customers.length + 1,
+            itemBuilder: (context, index) {
+              if (index == 0) return const TableHeader(columns: _columns, trailingWidth: 28);
+              final c = customers[index - 1];
+              final summary = provider.summaryFor(c.id);
+              final discount = provider.discountFor(c.id);
+              final orderCount = summary?.orderCount ?? 0;
+              return Container(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  border: const Border(
+                    left: BorderSide(color: Color(0xFFF1F1F1)),
+                    right: BorderSide(color: Color(0xFFF1F1F1)),
+                    bottom: BorderSide(color: Color(0xFFF1F1F1)),
                   ),
+                  borderRadius: index == customers.length
+                      ? const BorderRadius.vertical(bottom: Radius.circular(16))
+                      : null,
                 ),
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Row(
-                    children: [
-                      UserAvatar(user: c, radius: 24),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(c.name,
-                                style: const TextStyle(fontWeight: FontWeight.w800)),
-                            Text('${c.phone}  |  ${c.id}',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodySmall
-                                    ?.copyWith(color: AppColors.muted)),
-                            const SizedBox(height: 6),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 4,
-                              children: [
-                                Pill(
-                                  label: '$orderCount ${orderCount == 1 ? 'order' : 'orders'}',
-                                  color: AppColors.info,
+                child: InkWell(
+                  onTap: () => open(c.id),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          flex: 4,
+                          child: Row(
+                            children: [
+                              UserAvatar(user: c, radius: 20),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(c.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontWeight: FontWeight.w700)),
+                                    Text(c.email,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall
+                                            ?.copyWith(color: AppColors.muted)),
+                                  ],
                                 ),
-                                Pill(
-                                  label: 'Spent ${formatMoney(spending)}',
-                                  color: AppColors.success,
-                                ),
-                                if (discount != null)
-                                  Pill(
+                              ),
+                            ],
+                          ),
+                        ),
+                        Expanded(flex: 2, child: Text(c.phone)),
+                        Expanded(flex: 1, child: Text('$orderCount')),
+                        Expanded(
+                          flex: 2,
+                          child: Text(
+                            formatMoney(summary?.lifetimeSpendingMinor ?? 0),
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        Expanded(
+                          flex: 2,
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: discount == null
+                                ? const Text('-')
+                                : Pill(
                                     label: discount.active
                                         ? describeDiscount(discount.kind, discount.value)
-                                        : 'Discount inactive',
+                                        : 'Inactive',
                                     color: discount.active
                                         ? AppColors.burgundy
                                         : AppColors.muted,
                                   ),
-                              ],
-                            ),
-                          ],
+                          ),
                         ),
-                      ),
-                      const Icon(Icons.chevron_right),
-                    ],
+                        const SizedBox(
+                          width: 28,
+                          child: Icon(Icons.chevron_right, color: AppColors.muted),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            );
-          },
-        ),
-      );
+              );
+            },
+          ),
+        );
+      } else {
+        body = RefreshIndicator(
+          onRefresh: _refresh,
+          child: ListView.separated(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            itemCount: customers.length,
+            separatorBuilder: (context, index) => const SizedBox(height: 12),
+            itemBuilder: (context, index) {
+              final c = customers[index];
+              final summary = provider.summaryFor(c.id);
+              final orderCount = summary?.orderCount ?? 0;
+              final spending = summary?.lifetimeSpendingMinor ?? 0;
+              final discount = provider.discountFor(c.id);
+              return Card(
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () => open(c.id),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Row(
+                      children: [
+                        UserAvatar(user: c, radius: 24),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(c.name,
+                                  style: const TextStyle(fontWeight: FontWeight.w800)),
+                              Text('${c.phone}  |  ${c.id}',
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodySmall
+                                      ?.copyWith(color: AppColors.muted)),
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                children: [
+                                  Pill(
+                                    label:
+                                        '$orderCount ${orderCount == 1 ? 'order' : 'orders'}',
+                                    color: AppColors.info,
+                                  ),
+                                  Pill(
+                                    label: 'Spent ${formatMoney(spending)}',
+                                    color: AppColors.success,
+                                  ),
+                                  if (discount != null)
+                                    Pill(
+                                      label: discount.active
+                                          ? describeDiscount(discount.kind, discount.value)
+                                          : 'Discount inactive',
+                                      color: discount.active
+                                          ? AppColors.burgundy
+                                          : AppColors.muted,
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(Icons.chevron_right),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+      }
     }
 
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-          child: TextField(
+          padding: EdgeInsets.fromLTRB(wide ? 28 : 16, 8, wide ? 28 : 16, 4),
+          child: AppSearchField(
+            controller: _search,
+            hint: 'Search customers by name, phone, email or ID',
             onChanged: (v) => setState(() => _query = v),
-            decoration: const InputDecoration(
-              hintText: 'Search customers by name, phone, email or ID',
-              prefixIcon: Icon(Icons.search),
-            ),
           ),
         ),
         Align(
           alignment: Alignment.centerRight,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
+            padding: EdgeInsets.symmetric(horizontal: wide ? 20 : 8),
             child: TextButton.icon(
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(builder: (_) => const DeletedCustomersScreen()),

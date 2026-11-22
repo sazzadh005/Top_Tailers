@@ -170,3 +170,12 @@ test('get_products_by_ids omits unknown ids', async () => {
   const r = await api.rpc(S.rahim, 'public.get_products_by_ids', [`{${S.cotton.id},00000000-0000-0000-0000-000000000000}`]);
   assert.equal(r.length, 1);
 });
+
+test('homepage suggest_search: keywords, partial words and natural phrases (search_products is unchanged)', async () => {
+  const names = async (t) => (await api.rpc(S.rahim, 'public.suggest_search', [t, 8])).products.map((p) => p.productName);
+  assert.deepEqual(await names('cott'), ['Premium Cotton Fabric']);
+  assert.deepEqual(await names('white cotton fabric for me'), ['Premium Cotton Fabric']);
+  assert.deepEqual(await names('zzzqqq'), []);
+  assert.deepEqual(await names(''), []);
+  await rejects(api.anon(`select public.suggest_search('cotton')`), 'permission denied');
+});

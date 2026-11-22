@@ -1,6 +1,5 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:image_picker/image_picker.dart';
 
 import '../core/theme.dart';
@@ -54,31 +53,70 @@ Future<bool> confirmDialog(
   return result ?? false;
 }
 
-/// Opens the gallery and returns the picked image path, or null.
-/// Enforces a 5 MB upload limit (SRS: upload limits are set).
+/// Image formats the upload backend accepts (see `ALLOWED_FORMATS` in the cloudinary-sign function).
+const Set<String> kUploadExtensions = {'jpg', 'jpeg', 'png', 'webp'};
+const Set<String> kUploadMimeTypes = {'image/jpeg', 'image/png', 'image/webp'};
+const int kUploadMaxBytes = 5 * 1024 * 1024;
+
+/// Why [picked] cannot be uploaded, or null when it is fine. Uses only the cross-platform
+/// [XFile] API (name, mime type, length) - never `dart:io`, which does not work on the web,
+/// where the picked "path" is a `blob:` URL rather than a file.
+Future<String?> imageProblem(XFile picked) async {
+  final name = picked.name.toLowerCase();
+  final dot = name.lastIndexOf('.');
+  final ext = dot >= 0 ? name.substring(dot + 1) : '';
+  final mime = (picked.mimeType ?? '').toLowerCase();
+  final typeOk = mime.isNotEmpty ? kUploadMimeTypes.contains(mime) : kUploadExtensions.contains(ext);
+  if (!typeOk) return 'Unsupported image type. Please choose a JPG, PNG or WebP image.';
+  if (await picked.length() > kUploadMaxBytes) return 'Image is too large. Please choose one under 5 MB.';
+  return null;
+}
+
+/// Opens the system image picker (the browser's file dialog on the web) and returns the picked
+/// image reference, or null. Call it straight from a tap handler, before any `await`, so the
+/// browser treats it as a user gesture. The returned value is a file path on mobile and a
+/// `blob:` URL on the web; both are read through [XFile] (see CloudinaryUploader) and shown
+/// through [AppImage]. Enforces JPG/PNG/WebP and a 5 MB limit.
 Future<String?> pickImagePath(BuildContext context) async {
+  final XFile? picked;
   try {
-    final picked = await ImagePicker().pickImage(
+    picked = await ImagePicker().pickImage(
       source: ImageSource.gallery,
       maxWidth: 1200,
       imageQuality: 80,
     );
-    if (picked == null) return null;
-    final size = await File(picked.path).length();
-    if (size > 5 * 1024 * 1024) {
-      if (context.mounted) {
-        showAppSnack(context, 'Image is too large. Please choose one under 5 MB.',
-            error: true);
-      }
-      return null;
+  } on PlatformException catch (e) {
+    if (context.mounted) {
+      final denied = e.code.contains('access_denied');
+      showAppSnack(
+        context,
+        denied
+            ? 'Photo access is turned off. Allow it in your device settings and try again.'
+            : 'Could not open the image picker. Please try again.',
+        error: true,
+      );
     }
-    return picked.path;
+    return null;
   } catch (_) {
     if (context.mounted) {
-      showAppSnack(context, 'Could not open the gallery.', error: true);
+      showAppSnack(context, 'Could not open the image picker. Please try again.', error: true);
     }
     return null;
   }
+  if (picked == null) return null; // the person closed the dialog
+  try {
+    final problem = await imageProblem(picked);
+    if (problem != null) {
+      if (context.mounted) showAppSnack(context, problem, error: true);
+      return null;
+    }
+  } catch (_) {
+    if (context.mounted) {
+      showAppSnack(context, 'Could not read that image. Please choose another.', error: true);
+    }
+    return null;
+  }
+  return picked.path;
 }
 
 /// Filled button that shows a spinner and ignores taps while [busy].
@@ -143,23 +181,14 @@ class EmptyState extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              height: 96,
-              width: 96,
+              height: 104,
+              width: 104,
               decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: AppColors.burgundy.withValues(alpha: 0.07),
+                borderRadius: BorderRadius.circular(32),
+                color: AppColors.burgundy.withValues(alpha: 0.08),
+                border: Border.all(color: AppColors.burgundy.withValues(alpha: 0.18)),
               ),
-              child: Center(
-                child: Container(
-                  height: 68,
-                  width: 68,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: AppColors.burgundy.withValues(alpha: 0.1),
-                  ),
-                  child: Icon(icon, size: 34, color: AppColors.burgundy),
-                ),
-              ),
+              child: Icon(icon, size: 44, color: AppColors.burgundy),
             ),
             const SizedBox(height: 20),
             Text(
@@ -273,7 +302,7 @@ class FilterChips extends StatelessWidget {
             selectedColor: AppColors.burgundy,
             backgroundColor: Colors.white,
             side: BorderSide(
-                color: selected ? AppColors.burgundy : const Color(0xFFE6DFD3)),
+                color: selected ? AppColors.burgundy : AppColors.fieldBorder),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
             padding: const EdgeInsets.symmetric(horizontal: 6),
             labelStyle: TextStyle(
@@ -450,11 +479,10 @@ class BrandMark extends StatelessWidget {
       width: size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: onDark ? AppColors.gold : AppColors.burgundy,
+        color: AppColors.burgundy,
         boxShadow: [
           BoxShadow(
-            color: (onDark ? AppColors.gold : AppColors.burgundy)
-                .withValues(alpha: 0.35),
+            color: AppColors.burgundy.withValues(alpha: 0.35),
             blurRadius: size * 0.3,
             offset: Offset(0, size * 0.08),
           ),
@@ -463,7 +491,7 @@ class BrandMark extends StatelessWidget {
       child: Icon(
         Icons.content_cut,
         size: size * 0.5,
-        color: onDark ? AppColors.burgundyDark : Colors.white,
+        color: Colors.white,
       ),
     );
   }
@@ -502,7 +530,7 @@ class _SkeletonBoxState extends State<SkeletonBox> with SingleTickerProviderStat
           height: widget.height,
           width: widget.width,
           decoration: BoxDecoration(
-            color: Color.lerp(const Color(0xFFEDE6DA), const Color(0xFFE2D9CA), _controller.value),
+            color: Color.lerp(const Color(0xFFEFEFEF), const Color(0xFFE4E4E4), _controller.value),
             borderRadius: BorderRadius.circular(widget.radius),
           ),
         );

@@ -15,6 +15,7 @@ import '../../providers/requests_provider.dart';
 import '../../providers/vouchers_provider.dart';
 import '../../providers/wishlist_provider.dart';
 import '../../widgets/common.dart';
+import '../../widgets/ui.dart';
 import '../customer/wishlist_screen.dart';
 import 'edit_profile_screen.dart';
 import 'measurements_screen.dart';
@@ -109,7 +110,15 @@ class ProfileScreen extends StatelessWidget {
     required Widget Function() page,
   }) {
     return ListTile(
-      leading: Icon(icon, color: AppColors.burgundy),
+      leading: Container(
+        height: 40,
+        width: 40,
+        decoration: BoxDecoration(
+          color: AppColors.burgundy.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Icon(icon, size: 20, color: AppColors.burgundy),
+      ),
       title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
       subtitle: subtitle == null ? null : Text(subtitle),
       trailing: const Icon(Icons.chevron_right),
@@ -123,25 +132,39 @@ class ProfileScreen extends StatelessWidget {
     if (user == null) return const SizedBox.shrink();
     final wishCount = context.watch<WishlistProvider>().count;
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
+    final wide = Breakpoints.isWide(context);
+
+    final hero = Container(
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: AppColors.dark,
+        borderRadius: BorderRadius.circular(28),
+      ),
+      child: Row(
+        children: [
+          UserAvatar(user: user, radius: 40),
+          const SizedBox(width: 18),
+          Expanded(
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                UserAvatar(user: user, radius: 44),
-                const SizedBox(height: 12),
                 Text(
                   user.name,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context)
-                      .textTheme
-                      .titleLarge
-                      ?.copyWith(fontWeight: FontWeight.w800),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 2),
+                Text(
+                  user.email,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Color(0xFFB7B7B7)),
+                ),
+                const SizedBox(height: 10),
                 Pill(
                   label: user.isAdmin ? 'Shop Admin' : 'Customer',
                   color: AppColors.burgundy,
@@ -152,81 +175,82 @@ class ProfileScreen extends StatelessWidget {
               ],
             ),
           ),
-        ),
-        const SizedBox(height: 12),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Column(
-              children: [
-                InfoRow(icon: Icons.mail_outline, label: 'Email', value: user.email),
-                const Divider(),
-                InfoRow(icon: Icons.phone_outlined, label: 'Profile phone', value: user.phone),
-                const Divider(),
-                InfoRow(
-                  icon: Icons.location_on_outlined,
-                  label: 'Saved address',
-                  value: user.address.isEmpty ? 'Not set' : user.address,
-                ),
-                const Divider(),
-                InfoRow(
-                  icon: Icons.event_outlined,
-                  label: 'Member since',
-                  value: formatShortDate(user.createdAt),
-                ),
-              ],
+        ],
+      ),
+    );
+
+    final details = Panel(
+      title: 'Account details',
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+      child: Column(
+        children: [
+          InfoRow(icon: Icons.mail_outline, label: 'Email', value: user.email),
+          const Divider(),
+          InfoRow(icon: Icons.phone_outlined, label: 'Profile phone', value: user.phone),
+          const Divider(),
+          InfoRow(
+            icon: Icons.location_on_outlined,
+            label: 'Saved address',
+            value: user.address.isEmpty ? 'Not set' : user.address,
+          ),
+          const Divider(),
+          InfoRow(
+            icon: Icons.event_outlined,
+            label: 'Member since',
+            value: formatShortDate(user.createdAt),
+          ),
+        ],
+      ),
+    );
+
+    final menu = Panel(
+      title: 'Manage',
+      padding: const EdgeInsets.fromLTRB(8, 20, 8, 8),
+      child: Column(
+        children: [
+          _menuTile(
+            context,
+            icon: Icons.edit_outlined,
+            title: 'Edit profile',
+            page: () => const EditProfileScreen(),
+          ),
+          if (!user.isAdmin) ...[
+            _menuTile(
+              context,
+              icon: Icons.straighten,
+              title: 'My measurements',
+              subtitle: user.measurements.isEmpty
+                  ? 'Not saved yet'
+                  : '${user.measurements.values.length} saved',
+              page: () => const MeasurementsScreen(),
             ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Card(
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            children: [
-              _menuTile(
-                context,
-                icon: Icons.edit_outlined,
-                title: 'Edit profile',
-                page: () => const EditProfileScreen(),
-              ),
-              if (!user.isAdmin) ...[
-                const Divider(),
-                _menuTile(
-                  context,
-                  icon: Icons.straighten,
-                  title: 'My measurements',
-                  subtitle: user.measurements.isEmpty
-                      ? 'Not saved yet'
-                      : '${user.measurements.values.length} saved',
-                  page: () => const MeasurementsScreen(),
-                ),
-                const Divider(),
-                _menuTile(
-                  context,
-                  icon: Icons.favorite_border,
-                  title: 'Saved items',
-                  subtitle: wishCount == 0 ? null : '$wishCount saved',
-                  page: () => const WishlistScreen(),
-                ),
-                const Divider(),
-                _menuTile(
-                  context,
-                  icon: Icons.rate_review_outlined,
-                  title: 'My feedback',
-                  page: () => const MyFeedbackScreen(),
-                ),
-                const Divider(),
-                _menuTile(
-                  context,
-                  icon: Icons.lightbulb_outline,
-                  title: 'Suggestions & restock requests',
-                  page: () => const RequestsScreen(),
-                ),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(height: 20),
+            _menuTile(
+              context,
+              icon: Icons.favorite_border,
+              title: 'Saved items',
+              subtitle: wishCount == 0 ? null : '$wishCount saved',
+              page: () => const WishlistScreen(),
+            ),
+            _menuTile(
+              context,
+              icon: Icons.rate_review_outlined,
+              title: 'My feedback',
+              page: () => const MyFeedbackScreen(),
+            ),
+            _menuTile(
+              context,
+              icon: Icons.lightbulb_outline,
+              title: 'Suggestions & restock requests',
+              page: () => const RequestsScreen(),
+            ),
+          ],
+        ],
+      ),
+    );
+
+    final actions = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
         OutlinedButton.icon(
           style: OutlinedButton.styleFrom(
             foregroundColor: AppColors.danger,
@@ -245,6 +269,46 @@ class ProfileScreen extends StatelessWidget {
             label: const Text('Delete my account'),
           ),
         ],
+      ],
+    );
+
+    return ListView(
+      padding: EdgeInsets.all(wide ? 28 : 16),
+      children: [
+        Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 980),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                hero,
+                const SizedBox(height: 16),
+                if (wide)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: details),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [menu, const SizedBox(height: 16), actions],
+                        ),
+                      ),
+                    ],
+                  )
+                else ...[
+                  details,
+                  const SizedBox(height: 16),
+                  menu,
+                  const SizedBox(height: 20),
+                  actions,
+                ],
+              ],
+            ),
+          ),
+        ),
       ],
     );
   }

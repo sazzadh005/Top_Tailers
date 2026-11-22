@@ -6,6 +6,7 @@ import '../../core/validators.dart';
 import '../../providers/auth_provider.dart';
 import '../../core/theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/ui.dart';
 import '../../widgets/measurement_form.dart';
 
 class RegisterScreen extends StatefulWidget {
@@ -69,13 +70,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Create Account')),
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: Form(
+      body: AuthLayout(
+        child: Form(
                 key: _formKey,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -180,10 +176,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   ],
                 ),
               ),
-            ),
-          ),
         ),
-      ),
     );
   }
 }

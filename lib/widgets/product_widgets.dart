@@ -27,13 +27,13 @@ IconData categoryIcon(String category) {
 Color categoryColor(String category) {
   switch (category) {
     case 'Fabrics':
-      return const Color(0xFFE6D9C6);
+      return const Color(0xFFF3E3D6);
     case 'Readymade':
-      return const Color(0xFFDCC9D1);
+      return const Color(0xFFEBDCD5);
     case 'Tailoring':
-      return const Color(0xFFCBD7E0);
+      return const Color(0xFFDDE5EA);
     default:
-      return const Color(0xFFD9DCC6);
+      return const Color(0xFFE6E8D8);
   }
 }
 
@@ -195,7 +195,7 @@ class PriceText extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     final main = (large ? textTheme.headlineSmall : textTheme.titleSmall)?.copyWith(
       fontWeight: FontWeight.w800,
-      color: AppColors.burgundy,
+      color: AppColors.ink,
     );
     final unit = showUnit && product.unit != 'piece' ? ' / ${product.unit}' : '';
     return Wrap(
@@ -330,23 +330,29 @@ class ProductCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  ProductVisual(product: product, borderRadius: 0),
-                  if (!available)
-                    Container(
-                      color: Colors.white.withValues(alpha: 0.65),
-                      alignment: Alignment.center,
-                      child: const Pill(label: 'Out of stock', color: AppColors.ink),
-                    ),
-                  Positioned(left: 8, top: 8, child: DiscountBadge(product: product)),
-                  Positioned(right: 6, top: 6, child: WishlistButton(product: product)),
-                ],
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ProductVisual(product: product, borderRadius: 14),
+                    if (!available)
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: Container(
+                          color: Colors.white.withValues(alpha: 0.65),
+                          alignment: Alignment.center,
+                          child: const Pill(label: 'Out of stock', color: AppColors.ink),
+                        ),
+                      ),
+                    Positioned(left: 8, top: 8, child: DiscountBadge(product: product)),
+                    Positioned(right: 6, top: 6, child: WishlistButton(product: product)),
+                  ],
+                ),
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 4, 4),
+              padding: const EdgeInsets.fromLTRB(12, 8, 10, 10),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -380,10 +386,16 @@ class ProductCard extends StatelessWidget {
                                   showAppSnack(context, '${product.productName} added to cart');
                                 }
                               },
-                        icon: Icon(needsChoice ? Icons.tune : Icons.add_shopping_cart),
-                        color: AppColors.burgundy,
+                        icon: Icon(needsChoice ? Icons.tune : Icons.add, size: 20),
                         style: IconButton.styleFrom(
-                          backgroundColor: AppColors.burgundy.withValues(alpha: 0.08),
+                          backgroundColor: AppColors.burgundy,
+                          foregroundColor: Colors.white,
+                          disabledBackgroundColor: AppColors.border,
+                          minimumSize: const Size(36, 36),
+                          padding: EdgeInsets.zero,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
                         ),
                       ),
                     ],
@@ -401,10 +413,16 @@ class ProductCard extends StatelessWidget {
 /// Horizontal carousel of compact product cards. Fixed height avoids nested
 /// scroll conflicts with the page's vertical scrolling.
 class ProductCarousel extends StatelessWidget {
-  const ProductCarousel({super.key, required this.products, this.height = 292});
+  const ProductCarousel({
+    super.key,
+    required this.products,
+    this.height = 292,
+    this.cardWidth = 170,
+  });
 
   final List<Product> products;
   final double height;
+  final double cardWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -416,7 +434,7 @@ class ProductCarousel extends StatelessWidget {
         itemCount: products.length,
         separatorBuilder: (context, index) => const SizedBox(width: 12),
         itemBuilder: (context, index) => SizedBox(
-          width: 170,
+          width: cardWidth,
           child: ProductCard(product: products[index], compact: true),
         ),
       ),

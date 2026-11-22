@@ -133,6 +133,15 @@ class _OnlinePaymentScreenState extends State<OnlinePaymentScreen> with WidgetsB
     _poll = Timer.periodic(const Duration(seconds: 4), (_) {
       if (_polls++ >= _maxPolls) {
         _poll?.cancel();
+        // The server confirms payments on its own; this screen picks the result up again when the
+        // customer returns to it. Nothing is placed until then.
+        if (mounted && !_checking) {
+          setState(() {
+            _message = 'We have not received a payment confirmation yet. Your order is only placed '
+                'once the payment is confirmed. Return to this page after paying, or cancel to go back.';
+            _messageIsError = false;
+          });
+        }
         return;
       }
       _check(silent: true);
@@ -319,13 +328,6 @@ class _OnlinePaymentScreenState extends State<OnlinePaymentScreen> with WidgetsB
               onPressed: () => _pay(order),
             ),
             const SizedBox(height: 10),
-            OutlinedButton.icon(
-              onPressed: _checking ? null : () => _check(),
-              icon: _checking
-                  ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Icon(Icons.refresh),
-              label: const Text('I have paid - check status'),
-            ),
             const SizedBox(height: 8),
             if (widget.checkout)
               TextButton(

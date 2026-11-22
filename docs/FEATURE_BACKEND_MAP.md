@@ -10,6 +10,7 @@ SQL = `backend/supabase/migrations`, EF = `backend/supabase/functions`, tests in
 | Role escalation impossible | `profiles_guard`, no UPDATE grant, RLS | `security` |
 | Profile + photo | `update_my_profile`, image URL/folder checks | `security` |
 | Saved measurements (private) | `set_measurements`, ranges validated | `security`, `orders` |
+| Homepage live search suggestions (keywords, partial words, phrases) | `suggest_search` (read-only, additive) | `catalog` |
 | Product catalogue, search, sort, paging, home shelves | `search_products`, `get_products_by_ids`, `get_home` | `catalog` |
 | Unique product codes (case-insensitive, reserved after delete) | unique index + `admin_save_product` | `catalog` |
 | Product CRUD (admin), soft delete | `admin_save_product`, `admin_delete_product` | `catalog`, `security` |

@@ -12,6 +12,8 @@ import '../../providers/auth_provider.dart';
 import '../../providers/catalog_provider.dart';
 import '../../widgets/common.dart';
 import '../../widgets/product_widgets.dart';
+import '../../widgets/ui.dart';
+import 'home_search_box.dart';
 
 /// Home: search entry, promo banners, categories, offers and product shelves.
 class HomeScreen extends StatefulWidget {
@@ -25,13 +27,11 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  final _search = TextEditingController();
   final _pageController = PageController(viewportFraction: 0.92);
   int _bannerIndex = 0;
 
   @override
   void dispose() {
-    _search.dispose();
     _pageController.dispose();
     super.dispose();
   }
@@ -39,7 +39,6 @@ class _HomeScreenState extends State<HomeScreen> {
   void _submitSearch(String text) {
     final catalog = context.read<CatalogProvider>();
     catalog.showSearch(text.trim());
-    _search.clear();
     widget.onOpenShop();
   }
 
@@ -73,49 +72,133 @@ class _HomeScreenState extends State<HomeScreen> {
     final popular = home.popular.where((p) => !featuredIds.contains(p.id)).toList();
     final recent = catalog.recentlyViewed;
 
+    final wide = Breakpoints.isWide(context);
+    final bannerHeight = wide ? 232.0 : 160.0;
+
+    Widget shelf(List<Product> products) => ProductCarousel(
+          products: products,
+          height: wide ? 336 : 292,
+          cardWidth: wide ? 210 : 170,
+        );
+
+    final headerCard = Container(
+      decoration: BoxDecoration(
+        color: AppColors.dark,
+        borderRadius: BorderRadius.circular(28),
+      ),
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            firstName.isEmpty ? 'Welcome' : 'Hello, $firstName',
+            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            AppStrings.tagline,
+            style: Theme.of(context)
+                .textTheme
+                .bodyMedium
+                ?.copyWith(color: const Color(0xFFB7B7B7)),
+          ),
+          const SizedBox(height: 16),
+          HomeSearchBox(
+            onSubmit: _submitSearch,
+            onOpenProduct: (p) => openProduct(context, p),
+            onOpenCategory: _openCategory,
+          ),
+        ],
+      ),
+    );
+
+    Widget? bannerPager;
+    if (!loading && home.banners.isNotEmpty) {
+      bannerPager = Column(
+        children: [
+          SizedBox(
+            height: bannerHeight,
+            child: PageView.builder(
+              controller: _pageController,
+              itemCount: home.banners.length,
+              onPageChanged: (i) => setState(() => _bannerIndex = i),
+              itemBuilder: (context, index) {
+                final banner = home.banners[index];
+                return Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: _BannerCard(
+                    banner: banner,
+                    onTap: () {
+                      if (banner.category != null) {
+                        _openCategory(banner.category);
+                      } else if (banner.voucherCode != null) {
+                        _copyCode(banner.voucherCode!);
+                      }
+                    },
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (var i = 0; i < home.banners.length; i++)
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  height: 6,
+                  width: i == _bannerIndex ? 20 : 6,
+                  decoration: BoxDecoration(
+                    color: i == _bannerIndex ? AppColors.burgundy : AppColors.border,
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      );
+    }
+
     return RefreshIndicator(
       onRefresh: () => context.read<CatalogProvider>().loadHome(),
       child: ListView(
         padding: const EdgeInsets.only(bottom: 24),
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  firstName.isEmpty ? 'Welcome' : 'Hello, $firstName',
-                  style: Theme.of(context)
-                      .textTheme
-                      .headlineSmall
-                      ?.copyWith(fontWeight: FontWeight.w800),
-                ),
-                Text(
-                  AppStrings.tagline,
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodyMedium
-                      ?.copyWith(color: AppColors.muted),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _search,
-                  textInputAction: TextInputAction.search,
-                  onSubmitted: _submitSearch,
-                  decoration: const InputDecoration(
-                    hintText: 'Search fabrics, shirts, services...',
-                    prefixIcon: Icon(Icons.search),
+            padding: EdgeInsets.fromLTRB(wide ? 28 : 16, wide ? 4 : 8, wide ? 28 : 16, 4),
+            child: wide
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        flex: 5,
+                        child: SizedBox(height: bannerHeight, child: headerCard),
+                      ),
+                      if (bannerPager != null) ...[
+                        const SizedBox(width: 20),
+                        Expanded(flex: 6, child: bannerPager),
+                      ],
+                    ],
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      headerCard,
+                      if (bannerPager != null) ...[
+                        const SizedBox(height: 16),
+                        bannerPager,
+                      ],
+                    ],
                   ),
-                ),
-              ],
-            ),
           ),
           if (loading) ...[
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16),
-              child: SkeletonBox(height: 150, radius: 20),
-            ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 12),
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 16),
               child: SkeletonBox(height: 90),
@@ -126,57 +209,14 @@ class _HomeScreenState extends State<HomeScreen> {
               child: SkeletonBox(height: 240),
             ),
           ] else ...[
-            if (home.banners.isNotEmpty) ...[
-              SizedBox(
-                height: 152,
-                child: PageView.builder(
-                  controller: _pageController,
-                  itemCount: home.banners.length,
-                  onPageChanged: (i) => setState(() => _bannerIndex = i),
-                  itemBuilder: (context, index) {
-                    final banner = home.banners[index];
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: _BannerCard(
-                        banner: banner,
-                        onTap: () {
-                          if (banner.category != null) {
-                            _openCategory(banner.category);
-                          } else if (banner.voucherCode != null) {
-                            _copyCode(banner.voucherCode!);
-                          }
-                        },
-                      ),
-                    );
-                  },
-                ),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  for (var i = 0; i < home.banners.length; i++)
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      margin: const EdgeInsets.symmetric(horizontal: 3),
-                      height: 6,
-                      width: i == _bannerIndex ? 20 : 6,
-                      decoration: BoxDecoration(
-                        color: i == _bannerIndex ? AppColors.burgundy : AppColors.border,
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                    ),
-                ],
-              ),
-            ],
             const SectionHeader(title: 'Categories'),
             SizedBox(
-              height: 92,
+              height: 48,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
                 itemCount: kCategories.length,
-                separatorBuilder: (context, index) => const SizedBox(width: 12),
+                separatorBuilder: (context, index) => const SizedBox(width: 10),
                 itemBuilder: (context, index) {
                   final c = kCategories[index];
                   return _CategoryTile(category: c, onTap: () => _openCategory(c));
@@ -207,7 +247,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 actionLabel: 'See all',
                 onAction: () => _openCategory('Fabrics'),
               ),
-              ProductCarousel(products: home.featured),
+              shelf(home.featured),
             ],
             if (home.services.isNotEmpty) ...[
               SectionHeader(
@@ -215,19 +255,19 @@ class _HomeScreenState extends State<HomeScreen> {
                 actionLabel: 'See all',
                 onAction: () => _openCategory('Tailoring'),
               ),
-              ProductCarousel(products: home.services),
+              shelf(home.services),
             ],
             if (home.discounted.isNotEmpty) ...[
               const SectionHeader(title: 'Discounted products'),
-              ProductCarousel(products: home.discounted),
+              shelf(home.discounted),
             ],
             if (popular.isNotEmpty) ...[
               const SectionHeader(title: 'Popular right now'),
-              ProductCarousel(products: popular),
+              shelf(popular),
             ],
             if (recent.isNotEmpty) ...[
               const SectionHeader(title: 'Recently viewed'),
-              ProductCarousel(products: recent),
+              shelf(recent),
             ],
           ],
         ],
@@ -244,10 +284,12 @@ class _BannerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = Color(banner.colorArgb);
+    // Banners use the brand colour so the home screen stays cohesive; the
+    // per-banner colour stored with the data is intentionally not used here.
+    const color = AppColors.burgundyDark;
     return Material(
       color: color,
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(24),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
@@ -274,7 +316,7 @@ class _BannerCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 20,
+                      fontSize: 22,
                       fontWeight: FontWeight.w800,
                       height: 1.15,
                     ),
@@ -290,8 +332,8 @@ class _BannerCard extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                     decoration: BoxDecoration(
-                      color: AppColors.gold,
-                      borderRadius: BorderRadius.circular(20),
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
                       banner.voucherCode != null ? 'Copy code' : 'Shop now',
@@ -320,34 +362,33 @@ class _CategoryTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: SizedBox(
-        width: 84,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              height: 56,
-              width: 56,
-              decoration: BoxDecoration(
-                color: categoryColor(category),
-                shape: BoxShape.circle,
+    return Material(
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: AppColors.fieldBorder),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(categoryIcon(category), size: 18, color: AppColors.burgundy),
+              const SizedBox(width: 8),
+              Text(
+                category,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context)
+                    .textTheme
+                    .bodyMedium
+                    ?.copyWith(fontWeight: FontWeight.w600),
               ),
-              child: Icon(categoryIcon(category), color: AppColors.burgundy),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              category,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context)
-                  .textTheme
-                  .bodySmall
-                  ?.copyWith(fontWeight: FontWeight.w700),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

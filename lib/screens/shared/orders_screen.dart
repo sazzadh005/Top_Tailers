@@ -9,6 +9,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/load_state.dart';
 import '../../providers/orders_provider.dart';
 import '../../widgets/common.dart';
+import '../../widgets/ui.dart';
 import 'order_detail_screen.dart';
 
 /// Order list with search and filters, shared by customers ("Order history")
@@ -56,6 +57,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
     final q = provider.query;
     final orders = provider.orders;
     final statusIndex = q.status == null ? 0 : q.status!.index + 1;
+    final wide = Breakpoints.isWide(context);
     final extraFilters = (q.paymentStatus != null ? 1 : 0) + (q.from != null || q.to != null ? 1 : 0);
 
     Widget body;
@@ -103,43 +105,55 @@ class _OrdersScreenState extends State<OrdersScreen> {
     } else {
       body = RefreshIndicator(
         onRefresh: _refresh,
-        child: ListView.separated(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-          itemCount: orders.length,
-          separatorBuilder: (context, index) => const SizedBox(height: 12),
-          itemBuilder: (context, index) => _OrderCard(
-            order: orders[index],
-            adminView: widget.adminView,
-          ),
-        ),
+        child: (widget.adminView && wide)
+            ? _OrdersTable(orders: orders)
+            : ListView.separated(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(wide ? 28 : 16, 8, wide ? 28 : 16, 24),
+                itemCount: orders.length,
+                separatorBuilder: (context, index) => const SizedBox(height: 12),
+                itemBuilder: (context, index) => _OrderCard(
+                  order: orders[index],
+                  adminView: widget.adminView,
+                ),
+              ),
       );
     }
 
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-          child: TextField(
-            controller: _search,
-            textInputAction: TextInputAction.search,
-            onChanged: (v) => context.read<OrdersProvider>().setText(v),
-            decoration: InputDecoration(
-              hintText: widget.adminView
-                  ? 'Order, customer, phone or product code'
-                  : 'Order reference, product or phone',
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: q.text.isEmpty
-                  ? null
-                  : IconButton(
-                      tooltip: 'Clear search',
-                      icon: const Icon(Icons.close),
-                      onPressed: () {
-                        _search.clear();
-                        context.read<OrdersProvider>().setText('');
-                      },
+          padding: EdgeInsets.fromLTRB(wide ? 28 : 16, 8, wide ? 28 : 16, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: AppSearchField(
+                  controller: _search,
+                  hint: widget.adminView
+                      ? 'Order, customer, phone or product code'
+                      : 'Order reference, product or phone',
+                  onChanged: (v) => context.read<OrdersProvider>().setText(v),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Badge(
+                isLabelVisible: extraFilters > 0,
+                label: Text('$extraFilters'),
+                child: IconButton(
+                  tooltip: 'Filters',
+                  onPressed: _openFilters,
+                  icon: const Icon(Icons.tune),
+                  style: IconButton.styleFrom(
+                    backgroundColor: AppColors.burgundy,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(56, 56),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
                     ),
-            ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
         FilterChips(
@@ -150,7 +164,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
               .setStatus(i == 0 ? null : OrderStatus.values[i - 1]),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 8, 0),
+          padding: EdgeInsets.fromLTRB(wide ? 28 : 16, 0, wide ? 20 : 8, 0),
           child: Row(
             children: [
               Expanded(
@@ -172,15 +186,6 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   },
                   child: const Text('Clear all'),
                 ),
-              TextButton.icon(
-                onPressed: _openFilters,
-                icon: Badge(
-                  isLabelVisible: extraFilters > 0,
-                  label: Text('$extraFilters'),
-                  child: const Icon(Icons.tune, size: 20),
-                ),
-                label: const Text('Filters'),
-              ),
             ],
           ),
         ),
@@ -277,8 +282,136 @@ class _OrderFilterSheet extends StatelessWidget {
   }
 }
 
+void _openOrder(BuildContext context, AppOrder order, bool adminView) {
+  Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => OrderDetailScreen(orderId: order.id, adminView: adminView),
+    ),
+  );
+}
+
+/// Desktop table used by the admin view.
+class _OrdersTable extends StatelessWidget {
+  const _OrdersTable({required this.orders});
+
+  final List<AppOrder> orders;
+
+  static const List<TableCol> _columns = [
+    TableCol('Order', 3),
+    TableCol('Customer', 3),
+    TableCol('Items', 2),
+    TableCol('Payment', 3),
+    TableCol('Status', 2),
+    TableCol('Total', 2, end: true),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(28, 8, 28, 24),
+      children: [
+        Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: const Color(0xFFF1F1F1)),
+          ),
+          child: Column(
+            children: [
+              const TableHeader(columns: _columns, trailingWidth: 28),
+              for (var i = 0; i < orders.length; i++) ...[
+                if (i > 0) const Divider(height: 1),
+                _OrderTableRow(order: orders[i]),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _OrderTableRow extends StatelessWidget {
+  const _OrderTableRow({required this.order});
+
+  final AppOrder order;
+
+  @override
+  Widget build(BuildContext context) {
+    final small = Theme.of(context).textTheme.bodySmall?.copyWith(color: AppColors.muted);
+    return InkWell(
+      onTap: () => _openOrder(context, order, true),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        child: Row(
+          children: [
+            Expanded(
+              flex: 3,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(order.reference,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w800)),
+                  Text(formatDateTime(order.orderDate), style: small),
+                ],
+              ),
+            ),
+            Expanded(
+              flex: 3,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(order.customerName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w600)),
+                  Text(order.contactPhone, style: small),
+                ],
+              ),
+            ),
+            Expanded(
+              flex: 2,
+              child: Text('${order.itemCount} ${order.itemCount == 1 ? 'item' : 'items'}'),
+            ),
+            Expanded(
+              flex: 3,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: PaymentChip(payment: order.payment),
+              ),
+            ),
+            Expanded(
+              flex: 2,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: StatusChip(status: order.status),
+              ),
+            ),
+            Expanded(
+              flex: 2,
+              child: Text(
+                formatMoney(order.totalMinor),
+                textAlign: TextAlign.end,
+                style: const TextStyle(fontWeight: FontWeight.w800),
+              ),
+            ),
+            const SizedBox(width: 28, child: Icon(Icons.chevron_right, color: AppColors.muted)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+
 class _OrderCard extends StatelessWidget {
-  const _OrderCard({required this.order, required this.adminView});
+  const _OrderCard({
+    required this.order,
+    required this.adminView,
+  });
 
   final AppOrder order;
   final bool adminView;
@@ -286,17 +419,24 @@ class _OrderCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => OrderDetailScreen(orderId: order.id, adminView: adminView),
+        onTap: () => _openOrder(context, order, adminView),
+        child: Container(
+          width: double.infinity,
+          decoration: BoxDecoration(
+            border: Border(
+              left: BorderSide(
+                color: statusColor(order.status),
+                width: 5,
+              ),
+            ),
           ),
-        ),
-        child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
@@ -304,47 +444,12 @@ class _OrderCard extends StatelessWidget {
                   Expanded(
                     child: Text(
                       order.reference,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w800, letterSpacing: 0.3),
-                    ),
-                  ),
-                  StatusChip(status: order.status),
-                ],
-              ),
-              const SizedBox(height: 2),
-              Text(
-                formatDateTime(order.orderDate),
-                style: textTheme.bodySmall?.copyWith(color: AppColors.muted),
-              ),
-              if (adminView) ...[
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    const Icon(Icons.person_outline, size: 18, color: AppColors.muted),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        '${order.customerName}  |  ${order.contactPhone}',
-                        overflow: TextOverflow.ellipsis,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.3,
                       ),
-                    ),
-                  ],
-                ),
-              ],
-              const SizedBox(height: 8),
-              Text(
-                order.items.map((i) => '${i.productName} x${i.quantity}').join(', '),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: textTheme.bodyMedium,
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: PaymentChip(payment: order.payment),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -352,9 +457,63 @@ class _OrderCard extends StatelessWidget {
                     formatMoney(order.totalMinor),
                     style: textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w800,
-                      color: AppColors.burgundy,
+                      color: AppColors.ink,
                     ),
                   ),
+                ],
+              ),
+
+              const SizedBox(height: 2),
+
+              Text(
+                formatDateTime(order.orderDate),
+                style: textTheme.bodySmall?.copyWith(
+                  color: AppColors.muted,
+                ),
+              ),
+
+              if (adminView) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.person_outline,
+                      size: 18,
+                      color: AppColors.muted,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        '${order.customerName} | ${order.contactPhone}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+
+              const SizedBox(height: 10),
+
+              Text(
+                order.items
+                    .map((i) => '${i.productName} x${i.quantity}')
+                    .join(', '),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: textTheme.bodyMedium?.copyWith(
+                  color: AppColors.muted,
+                ),
+              ),
+
+              const SizedBox(height: 12),
+
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  StatusChip(status: order.status),
+                  PaymentChip(payment: order.payment),
                 ],
               ),
             ],

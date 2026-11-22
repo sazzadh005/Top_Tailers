@@ -7,6 +7,7 @@ import '../../models/product.dart';
 import '../../providers/catalog_provider.dart';
 import '../../widgets/common.dart';
 import '../../widgets/product_widgets.dart';
+import '../../widgets/ui.dart';
 
 /// Browse and search products (original search behaviour preserved), now with
 /// sort, in-stock filter and lazy page loading.
@@ -75,7 +76,7 @@ class _ShopScreenState extends State<ShopScreen> {
       body = GridView.builder(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 240,
+          maxCrossAxisExtent: 230,
           mainAxisSpacing: 12,
           crossAxisSpacing: 12,
           childAspectRatio: 0.62,
@@ -114,7 +115,7 @@ class _ShopScreenState extends State<ShopScreen> {
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
               sliver: SliverGrid(
                 gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 240,
+                  maxCrossAxisExtent: 230,
                   mainAxisSpacing: 12,
                   crossAxisSpacing: 12,
                   childAspectRatio: 0.62,
@@ -156,28 +157,40 @@ class _ShopScreenState extends State<ShopScreen> {
       );
     }
 
+    final filtersActive = catalog.sort != ProductSort.featured || catalog.inStockOnly;
+
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-          child: TextField(
-            controller: _searchController,
-            textInputAction: TextInputAction.search,
-            onChanged: (v) => context.read<CatalogProvider>().setQuery(v),
-            decoration: InputDecoration(
-              hintText: 'Search name, product code or keyword',
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: catalog.query.isEmpty
-                  ? null
-                  : IconButton(
-                      tooltip: 'Clear search',
-                      icon: const Icon(Icons.close),
-                      onPressed: () {
-                        _searchController.clear();
-                        context.read<CatalogProvider>().setQuery('');
-                      },
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: AppSearchField(
+                  controller: _searchController,
+                  hint: 'Search name, product code or keyword',
+                  onChanged: (v) => context.read<CatalogProvider>().setQuery(v),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Badge(
+                isLabelVisible: filtersActive,
+                smallSize: 10,
+                child: IconButton(
+                  tooltip: 'Sort and filter',
+                  onPressed: _openFilters,
+                  icon: const Icon(Icons.tune),
+                  style: IconButton.styleFrom(
+                    backgroundColor: AppColors.burgundy,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(56, 56),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
                     ),
-            ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
         FilterChips(
@@ -188,7 +201,7 @@ class _ShopScreenState extends State<ShopScreen> {
               .setCategory(i == 0 ? null : kCategories[i - 1]),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 8, 4),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
           child: Row(
             children: [
               Expanded(
@@ -202,15 +215,12 @@ class _ShopScreenState extends State<ShopScreen> {
                       ?.copyWith(color: AppColors.muted),
                 ),
               ),
-              TextButton.icon(
-                onPressed: _openFilters,
-                icon: Badge(
-                  isLabelVisible:
-                      catalog.sort != ProductSort.featured || catalog.inStockOnly,
-                  smallSize: 8,
-                  child: const Icon(Icons.tune, size: 20),
-                ),
-                label: Text('Sort: ${catalog.sort.label}'),
+              Text(
+                'Sorted by ${catalog.sort.label}',
+                style: Theme.of(context)
+                    .textTheme
+                    .bodySmall
+                    ?.copyWith(color: AppColors.muted),
               ),
             ],
           ),
