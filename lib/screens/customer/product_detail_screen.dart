@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:provider/provider.dart';
 
 import '../../core/format.dart';
@@ -45,6 +46,26 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
         feedback.loadForProduct(product.id);
       }
     });
+  }
+
+  void _goTo(int page) => _pageController.animateToPage(
+        page,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+
+  void _openViewer(Product product, int index, int count) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => _ImageViewer(
+          product: product,
+          colorName: _colorName,
+          count: count,
+          initialIndex: index,
+        ),
+      ),
+    );
   }
 
   @override
@@ -109,52 +130,93 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     final longDescription = product.description.length > 140;
 
     Widget sectionTitle(String text) => Padding(
-          padding: const EdgeInsets.only(top: 22, bottom: 8),
+          padding: const EdgeInsets.only(top: 16, bottom: 8),
           child: Text(text,
               style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
         );
 
-    final gallery = AspectRatio(
-      aspectRatio: wide ? 1.0 : 1.1,
-      child: Stack(
-        children: [
-          PageView.builder(
-            controller: _pageController,
-            itemCount: galleryCount,
-            onPageChanged: (i) => setState(() => _page = i),
-            itemBuilder: (context, index) => ProductVisual(
-              product: product,
-              index: index,
-              colorName: _colorName,
-              borderRadius: 28,
-              iconSize: 72,
-            ),
-          ),
-          Positioned(left: 14, top: 14, child: DiscountBadge(product: product)),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 14,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                for (var i = 0; i < galleryCount; i++)
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    margin: const EdgeInsets.symmetric(horizontal: 3),
-                    height: 6,
-                    width: i == _page ? 18 : 6,
-                    decoration: BoxDecoration(
-                      color: i == _page
-                          ? Colors.white
-                          : Colors.white.withValues(alpha: 0.55),
-                      borderRadius: BorderRadius.circular(3),
-                    ),
+    final gallery = ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: wide ? 380 : 240),
+      child: AspectRatio(
+        aspectRatio: wide ? 1.2 : 1.6,
+        child: Stack(
+          children: [
+            // Slide with a finger, a mouse drag or a trackpad; tap to open the full-screen viewer.
+            ScrollConfiguration(
+              behavior: ScrollConfiguration.of(context).copyWith(
+                dragDevices: {
+                  PointerDeviceKind.touch,
+                  PointerDeviceKind.mouse,
+                  PointerDeviceKind.trackpad,
+                  PointerDeviceKind.stylus,
+                },
+              ),
+              child: PageView.builder(
+                controller: _pageController,
+                itemCount: galleryCount,
+                onPageChanged: (i) => setState(() => _page = i),
+                itemBuilder: (context, index) => GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _openViewer(product, index, galleryCount),
+                  child: ProductVisual(
+                    product: product,
+                    index: index,
+                    colorName: _colorName,
+                    borderRadius: 20,
+                    iconSize: 56,
                   ),
-              ],
+                ),
+              ),
             ),
-          ),
-        ],
+            Positioned(left: 10, top: 10, child: DiscountBadge(product: product)),
+            const Positioned(
+              right: 10,
+              top: 10,
+              child: IgnorePointer(
+                child: CircleAvatar(
+                  radius: 14,
+                  backgroundColor: Color(0x99000000),
+                  child: Icon(Icons.zoom_out_map, size: 16, color: Colors.white),
+                ),
+              ),
+            ),
+            if (_page > 0)
+              Positioned(
+                left: 6,
+                top: 0,
+                bottom: 0,
+                child: Center(child: _GalleryArrow(icon: Icons.chevron_left, label: 'Previous photo', onTap: () => _goTo(_page - 1))),
+              ),
+            if (_page < galleryCount - 1)
+              Positioned(
+                right: 6,
+                top: 0,
+                bottom: 0,
+                child: Center(child: _GalleryArrow(icon: Icons.chevron_right, label: 'Next photo', onTap: () => _goTo(_page + 1))),
+              ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 10,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  for (var i = 0; i < galleryCount; i++)
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      margin: const EdgeInsets.symmetric(horizontal: 3),
+                      height: 6,
+                      width: i == _page ? 18 : 6,
+                      decoration: BoxDecoration(
+                        color: i == _page ? Colors.white : Colors.white.withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(3),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
 
@@ -498,16 +560,20 @@ class _SizeChoice extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
+          // Center(widthFactor: 1) keeps each button as wide as its label. A Container with
+          // `alignment` would stretch to the full row, stacking the sizes one per line.
           child: Container(
-            constraints: const BoxConstraints(minWidth: 64),
-            height: 48,
+            constraints: const BoxConstraints(minWidth: 56),
+            height: 44,
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            alignment: Alignment.center,
-            child: Text(
-              label,
-              style: TextStyle(
-                fontWeight: FontWeight.w700,
-                color: selected ? AppColors.burgundyDark : AppColors.ink,
+            child: Center(
+              widthFactor: 1,
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: selected ? AppColors.burgundyDark : AppColors.ink,
+                ),
               ),
             ),
           ),
@@ -580,6 +646,7 @@ class _QuantityStepper extends StatelessWidget {
         children: [
           IconButton(
             tooltip: 'Decrease',
+            visualDensity: VisualDensity.compact,
             onPressed: quantity > 1 ? () => onChanged(quantity - 1) : null,
             icon: const Icon(Icons.remove),
           ),
@@ -593,12 +660,195 @@ class _QuantityStepper extends StatelessWidget {
           ),
           IconButton(
             tooltip: 'Increase',
+            visualDensity: VisualDensity.compact,
             onPressed: quantity < CartProvider.maxQuantity
                 ? () => onChanged(quantity + 1)
                 : null,
             icon: const Icon(Icons.add),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _GalleryArrow extends StatelessWidget {
+  const _GalleryArrow({required this.icon, required this.label, required this.onTap});
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: label,
+      child: Material(
+        color: const Color(0x66000000),
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(4),
+            child: Icon(icon, color: Colors.white, size: 22),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Full-screen photo viewer: swipe (or drag / arrows) between photos, pinch or double-tap to zoom.
+class _ImageViewer extends StatefulWidget {
+  const _ImageViewer({
+    required this.product,
+    required this.colorName,
+    required this.count,
+    required this.initialIndex,
+  });
+
+  final Product product;
+  final String? colorName;
+  final int count;
+  final int initialIndex;
+
+  @override
+  State<_ImageViewer> createState() => _ImageViewerState();
+}
+
+class _ImageViewerState extends State<_ImageViewer> {
+  late final PageController _controller = PageController(initialPage: widget.initialIndex);
+  late int _page = widget.initialIndex;
+  bool _zoomed = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _goTo(int page) => _controller.animateToPage(
+        page,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        title: Text('${_page + 1} / ${widget.count}'),
+      ),
+      body: Stack(
+        children: [
+          ScrollConfiguration(
+            behavior: ScrollConfiguration.of(context).copyWith(
+              dragDevices: {
+                PointerDeviceKind.touch,
+                PointerDeviceKind.mouse,
+                PointerDeviceKind.trackpad,
+                PointerDeviceKind.stylus,
+              },
+            ),
+            child: PageView.builder(
+              controller: _controller,
+              itemCount: widget.count,
+              // While a photo is zoomed in, dragging pans the photo instead of changing page.
+              physics: _zoomed ? const NeverScrollableScrollPhysics() : null,
+              onPageChanged: (i) => setState(() => _page = i),
+              itemBuilder: (context, index) => _ZoomablePhoto(
+                onZoomChanged: (z) {
+                  if (z != _zoomed) setState(() => _zoomed = z);
+                },
+                child: ProductVisual(
+                  product: widget.product,
+                  index: index,
+                  colorName: widget.colorName,
+                  borderRadius: 0,
+                  iconSize: 96,
+                  fit: BoxFit.contain,
+                ),
+              ),
+            ),
+          ),
+          if (_page > 0)
+            Positioned(
+              left: 8,
+              top: 0,
+              bottom: 0,
+              child: Center(child: _GalleryArrow(icon: Icons.chevron_left, label: 'Previous photo', onTap: () => _goTo(_page - 1))),
+            ),
+          if (_page < widget.count - 1)
+            Positioned(
+              right: 8,
+              top: 0,
+              bottom: 0,
+              child: Center(child: _GalleryArrow(icon: Icons.chevron_right, label: 'Next photo', onTap: () => _goTo(_page + 1))),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ZoomablePhoto extends StatefulWidget {
+  const _ZoomablePhoto({required this.child, required this.onZoomChanged});
+
+  final Widget child;
+  final ValueChanged<bool> onZoomChanged;
+
+  @override
+  State<_ZoomablePhoto> createState() => _ZoomablePhotoState();
+}
+
+class _ZoomablePhotoState extends State<_ZoomablePhoto> {
+  final _transform = TransformationController();
+  Offset _tapAt = Offset.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _transform.addListener(() => widget.onZoomChanged(_transform.value.getMaxScaleOnAxis() > 1.01));
+  }
+
+  @override
+  void dispose() {
+    _transform.dispose();
+    super.dispose();
+  }
+
+  void _toggleZoom() {
+    if (_transform.value.getMaxScaleOnAxis() > 1.01) {
+      _transform.value = Matrix4.identity();
+    } else {
+      const scale = 2.5;
+      final x = -_tapAt.dx * (scale - 1);
+      final y = -_tapAt.dy * (scale - 1);
+      _transform.value = Matrix4(
+        scale, 0, 0, 0, //
+        0, scale, 0, 0,
+        0, 0, 1, 0,
+        x, y, 0, 1,
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onDoubleTapDown: (d) => _tapAt = d.localPosition,
+      onDoubleTap: _toggleZoom,
+      child: InteractiveViewer(
+        transformationController: _transform,
+        minScale: 1,
+        maxScale: 5,
+        child: Center(child: widget.child),
       ),
     );
   }

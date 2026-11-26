@@ -65,7 +65,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
       body = ListView.separated(
         padding: const EdgeInsets.all(16),
         itemCount: 4,
-        separatorBuilder: (context, index) => const SizedBox(height: 12),
+        separatorBuilder: (context, index) => const SizedBox(height: 8),
         itemBuilder: (context, index) => const SkeletonBox(height: 120, radius: 16),
       );
     } else if (provider.state == LoadState.error) {
@@ -234,17 +234,18 @@ class _OrderFilterSheet extends StatelessWidget {
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
+              runSpacing: 8,
               children: [
-                ChoiceChip(
-                  label: const Text('Any'),
+                _FilterOption(
+                  label: 'Any',
                   selected: q.paymentStatus == null,
-                  onSelected: (_) => provider.setPaymentStatus(null),
+                  onTap: () => provider.setPaymentStatus(null),
                 ),
                 for (final s in PaymentStatus.values)
-                  ChoiceChip(
-                    label: Text(s.label),
+                  _FilterOption(
+                    label: s.label,
                     selected: q.paymentStatus == s,
-                    onSelected: (_) => provider.setPaymentStatus(s),
+                    onTap: () => provider.setPaymentStatus(s),
                   ),
               ],
             ),
@@ -278,6 +279,34 @@ class _OrderFilterSheet extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// A choice chip with explicit colours, so it is readable before and after it is
+/// selected regardless of the surrounding sheet or theme.
+class _FilterOption extends StatelessWidget {
+  const _FilterOption({required this.label, required this.selected, required this.onTap});
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      showCheckmark: false,
+      selectedColor: AppColors.burgundy,
+      backgroundColor: Colors.white,
+      side: BorderSide(color: selected ? AppColors.burgundy : AppColors.fieldBorder),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      labelStyle: TextStyle(
+        color: selected ? Colors.white : AppColors.ink,
+        fontWeight: FontWeight.w600,
+      ),
+      onSelected: (_) => onTap(),
     );
   }
 }
@@ -406,12 +435,8 @@ class _OrderTableRow extends StatelessWidget {
   }
 }
 
-
 class _OrderCard extends StatelessWidget {
-  const _OrderCard({
-    required this.order,
-    required this.adminView,
-  });
+  const _OrderCard({required this.order, required this.adminView});
 
   final AppOrder order;
   final bool adminView;
@@ -419,104 +444,72 @@ class _OrderCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-
+    final muted = textTheme.bodySmall?.copyWith(color: AppColors.muted);
+    // The status colour is a left border, not an IntrinsicHeight row: intrinsic-height
+    // measurement of Wrap/Text is what produced the "bottom overflowed by 1.00 pixels" stripe.
     return Card(
+      margin: EdgeInsets.zero,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => _openOrder(context, order, adminView),
-        child: Container(
-          width: double.infinity,
+        child: DecoratedBox(
           decoration: BoxDecoration(
-            border: Border(
-              left: BorderSide(
-                color: statusColor(order.status),
-                width: 5,
-              ),
-            ),
+            border: Border(left: BorderSide(color: statusColor(order.status), width: 5)),
           ),
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      order.reference,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.3,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    formatMoney(order.totalMinor),
-                    style: textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.ink,
-                    ),
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 2),
-
-              Text(
-                formatDateTime(order.orderDate),
-                style: textTheme.bodySmall?.copyWith(
-                  color: AppColors.muted,
-                ),
-              ),
-
-              if (adminView) ...[
-                const SizedBox(height: 10),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Row(
                   children: [
-                    const Icon(
-                      Icons.person_outline,
-                      size: 18,
-                      color: AppColors.muted,
-                    ),
-                    const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        '${order.customerName} | ${order.contactPhone}',
+                        order.reference,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
+                        style: textTheme.titleSmall
+                            ?.copyWith(fontWeight: FontWeight.w800, letterSpacing: 0.3),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      formatMoney(order.totalMinor),
+                      style: textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.ink,
                       ),
                     ),
                   ],
                 ),
-              ],
-
-              const SizedBox(height: 10),
-
-              Text(
-                order.items
-                    .map((i) => '${i.productName} x${i.quantity}')
-                    .join(', '),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: textTheme.bodyMedium?.copyWith(
-                  color: AppColors.muted,
+                const SizedBox(height: 2),
+                Text(
+                  adminView
+                      ? '${formatDateTime(order.orderDate)}  |  ${order.customerName}  |  ${order.contactPhone}'
+                      : formatDateTime(order.orderDate),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: muted,
                 ),
-              ),
-
-              const SizedBox(height: 12),
-
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: [
-                  StatusChip(status: order.status),
-                  PaymentChip(payment: order.payment),
-                ],
-              ),
-            ],
+                const SizedBox(height: 6),
+                Text(
+                  order.items.map((i) => '${i.productName} x${i.quantity}').join(', '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: textTheme.bodySmall,
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    StatusChip(status: order.status),
+                    PaymentChip(payment: order.payment),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

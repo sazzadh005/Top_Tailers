@@ -7,11 +7,8 @@ code is verified locally (see `TEST_REPORT.md`), and these steps are what you do
 The backend is **Supabase** (Postgres + Auth + Edge Functions). Reasons: the backend SRS is
 relational (unique product codes, one cancellation per order, transactional order placement,
 substring search, row-level security), and Supabase runs the secure server-side parts (pricing,
-payment verification, signed uploads) on its **free plan**, while Firebase Cloud Functions and
-Secret Manager need a billing account (Blaze). The Firebase packages were configured but never used by
-any screen, so nothing needed migrating. The Firebase project, `google-services.json`, `.firebaserc`
-and `firebase.json` are untouched, so nothing was deleted; the Dart packages and the unsigned
-Cloudinary upload test screen were removed from the app. Cloudinary stays for images.
+payment verification, signed uploads) on its **free plan**. All Firebase packages, Gradle plugins and
+configuration have been removed from the app. Cloudinary stays for images.
 
 ## 1. Create the project
 1. supabase.com -> new project (note the **project ref** and the database password).
@@ -63,6 +60,15 @@ npx supabase@latest secrets set --env-file supabase/functions/.env
   reported to the customer as unavailable, so you can launch with just one. A half-set gateway (id without
   password) makes the function refuse to start, so a typo is never silently ignored.
 
+### 5b. Support chat encryption key (required for Live chat)
+Chat messages are stored as AES-256-GCM ciphertext; the key exists ONLY as an Edge Function secret.
+```bash
+openssl rand -base64 32          # -> CHAT_ENCRYPTION_KEY (32 random bytes, base64)
+```
+Set `CHAT_ENCRYPTION_KEY` and `CHAT_KEY_VERSION=1` in the secrets file. To rotate: keep `CHAT_ENCRYPTION_KEY` (v1), add
+`CHAT_ENCRYPTION_KEY_V2` and set `CHAT_KEY_VERSION=2`; old messages keep decrypting with the version stored on each row. **Losing the key makes
+stored chats unreadable - back it up in a secrets manager.** The chat function refuses to start without it.
+
 ## 6. Deploy the functions
 From `backend/`:
 ```bash
@@ -70,8 +76,10 @@ npx supabase@latest functions deploy payments-initiate
 npx supabase@latest functions deploy payments-callback
 npx supabase@latest functions deploy cloudinary-sign
 npx supabase@latest functions deploy cloudinary-cleanup
+npx supabase@latest functions deploy chat
+npx supabase@latest functions deploy admin-managers
 ```
-`config.toml` sets `verify_jwt`: on for `payments-initiate` and `cloudinary-sign`; **off** for
+`config.toml` sets `verify_jwt`: on for `payments-initiate`, `cloudinary-sign`, `chat` and `admin-managers`; **off** for
 `payments-callback` (AamarPay, SSLCommerz and the customer's browser call it) and `cloudinary-cleanup` (it checks an
 admin login or the `x-cron-secret` header itself).
 
@@ -124,6 +132,23 @@ a "Backend not configured" screen instead of fake data. Offline demo: `--dart-de
 ## 10. Local development (needs Docker; not exercised here)
 From `backend/`: `npx supabase@latest start`, then `npx supabase@latest db reset` (migrations + `seed.sql`), `npx supabase@latest functions serve`.
 
+## 10b. Managers, complaints and live chat (migrations 12-15)
+* Apply all migrations in order (`20261124000012` .. `15`). Migration 12 adds the `manager` role value and must be
+  committed before 13 uses it - the Supabase CLI applies each file separately, so this works as is.
+* Roles: Senior Manager, Complaint Handler and Chat Support are seeded; the admin can add custom roles in
+  Users -> Shop Managers -> Roles & permissions. Permissions: `complaints.view`, `complaints.act`,
+  `complaints.internal`, `chat.support`. The admin always holds all of them.
+* Create managers in the app (Users -> Shop Managers -> Add manager); the `admin-managers` function creates the
+  sign-in. Blocking also disables the sign-in; deleting archives the manager (Deleted managers).
+* Working hours / holidays / timezone / the 6 working-hour limit: Service -> Complaints -> Working hours & SLA
+  (defaults: Asia/Dhaka, Sat-Thu, 10:00-19:00, 6 h, ticket prefix `TT`; change the prefix in `sla_settings`).
+* Auto-escalation runs lazily on every complaint read AND from `pg_cron` every 5 minutes; chat inactivity
+  (180 s, `app_settings.chat_inactivity_seconds`) runs lazily and every minute. Enable the `pg_cron` extension
+  (Dashboard -> Database -> Extensions) or the scheduled part is skipped (lazy checks still work).
+* Realtime: migration 15 adds `chat_messages` and `chat_sessions` to the `supabase_realtime` publication. If your
+  project manages publications manually, add them. The app also polls every 6 s as a fallback.
+* Complaint images use the `complaint` scope of `cloudinary-sign` (folder `toptailers/complaints/`).
+
 ## 11. Tests
 ```bash
 cd backend && npm install
@@ -131,4 +156,11 @@ npm test            # SQL suites (PostgreSQL via PGlite) + Edge Function tests
 npm run typecheck
 npm run fixtures && npm run contract    # regenerate real-output fixtures; check app<->backend contract
 flutter test        # on your machine (could not be run in the build environment)
+```
+Migrations 12-15 are covered by plain-PostgreSQL suites (they need plain PostgreSQL 16 plus the Supabase shim in `backend/tests/pg/shim.sql`):
+```bash
+cd backend/tests/pg
+PGHOST=<socket> PGPORT=<port> PGUSER=postgres ./run.sh          # RBAC, complaints+SLA, no-manager, chat
+PGHOST=<socket> PGPORT=<port> PGUSER=postgres ./concurrency.sh  # unique tickets under parallel submits, chat-close race
+cd ../.. && node --test tests/edge/chat.test.ts                  # encryption / Edge handlers (needs a TS loader)
 ```

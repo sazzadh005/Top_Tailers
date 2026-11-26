@@ -19,3 +19,10 @@ or route change.
 NOT compiled or run: the authoring environment has no Flutter SDK and no network. Only static checks were possible
 (bracket balance, Dart lexer scan, identifier cross-check). Run `flutter pub get && flutter analyze && flutter test`
 and exercise every screen at phone and desktop widths before release.
+
+## 2026-11-26 - Users (managers), Complaints, Support chat
+Backend: migrations 12-15, Edge functions `chat` and `admin-managers`, shared crypto. Flutter: Users tabs, manager
+shell, complaint flow, staff queue, SLA settings, live chat. Executed here: SQL suites `backend/tests/pg/*`
+(RBAC, complaints+SLA, no-manager, chat), `concurrency.sh`, Edge tests (50 passing). NOT executed here: any Dart
+code (no Flutter SDK) incl. `test/support_features_test.dart`, the pglite `.mjs` suites, `payments_e2e.test.ts`
+(needs `@electric-sql/pglite`). Run `flutter pub get && flutter analyze && flutter test` first.

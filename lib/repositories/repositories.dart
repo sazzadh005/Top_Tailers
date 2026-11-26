@@ -15,7 +15,7 @@ import '../models/voucher.dart';
 import '../domain/order_search.dart';
 
 /// These interfaces are the seam between the UI and a future backend.
-/// Mock implementations live in lib/data/mock. A REST/Firebase implementation
+/// Mock implementations live in lib/data/mock. A REST implementation
 /// can replace them without touching providers or screens.
 ///
 /// Authorization (who may read or change what) MUST be enforced by the real

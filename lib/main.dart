@@ -10,6 +10,9 @@ import 'core/theme.dart';
 import 'providers/auth_provider.dart';
 import 'providers/cart_provider.dart';
 import 'providers/catalog_provider.dart';
+import 'providers/chat_provider.dart';
+import 'providers/complaints_provider.dart';
+import 'providers/managers_provider.dart';
 import 'providers/customers_provider.dart';
 import 'providers/feedback_provider.dart';
 import 'providers/notifications_provider.dart';
@@ -21,6 +24,7 @@ import 'screens/admin/admin_shell.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/auth/new_password_screen.dart';
 import 'screens/customer/customer_shell.dart';
+import 'screens/manager/manager_shell.dart';
 import 'screens/splash_screen.dart';
 
 Future<void> main() async {
@@ -86,6 +90,9 @@ class TopTailersApp extends StatelessWidget {
         ChangeNotifierProvider(
           create: (_) => WishlistProvider(services.wishlist, services.catalog),
         ),
+        ChangeNotifierProvider(create: (_) => ManagersProvider(services.support)),
+        ChangeNotifierProvider(create: (_) => ComplaintsProvider(services.support)),
+        ChangeNotifierProvider(create: (_) => ChatProvider(services.support)),
       ],
       child: MaterialApp(
         title: AppStrings.appName,
@@ -118,7 +125,9 @@ class AuthGate extends StatelessWidget {
     if (auth.isRecovering) return const NewPasswordScreen();
     final user = auth.user;
     if (user == null) return const LoginScreen();
-    return user.isAdmin ? const AdminShell() : const CustomerShell();
+    if (user.isAdmin) return const AdminShell();
+    if (user.isManager) return const ManagerShell();
+    return const CustomerShell();
   }
 }
 

@@ -5,6 +5,7 @@ import '../../app/app_services.dart';
 import '../../core/app_exception.dart';
 import '../../core/theme.dart';
 import '../../core/validators.dart';
+import '../../models/uploaded_image.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/common.dart';
 import 'user_avatar.dart';
@@ -22,6 +23,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   late final TextEditingController _phone;
   late final TextEditingController _address;
   String? _newImage;
+
+  /// Upload of [_newImage], started as soon as the photo is picked so that
+  /// Save does not have to wait for the network.
+  Future<UploadedImage>? _avatarUpload;
   bool _removeImage = false;
   bool _busy = false;
 
@@ -45,8 +50,12 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   Future<void> _pickImage() async {
     final path = await pickImagePath(context);
     if (path != null && mounted) {
+      final upload = context.read<AppServices>().images.uploadAvatar(path);
+      // Errors surface when Save awaits the upload; this only keeps them from being "unhandled".
+      upload.then<void>((_) {}, onError: (_) {});
       setState(() {
         _newImage = path;
+        _avatarUpload = upload;
         _removeImage = false;
       });
     }
@@ -65,7 +74,13 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       String? imageId;
       final picked = _newImage;
       if (picked != null) {
-        final up = await uploader.uploadAvatar(picked);
+        final UploadedImage up;
+        try {
+          up = await (_avatarUpload ?? uploader.uploadAvatar(picked));
+        } catch (_) {
+          _avatarUpload = null; // the next Save starts a fresh attempt
+          rethrow;
+        }
         imageUrl = up.url;
         imageId = up.publicId;
       }
@@ -124,6 +139,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                         style: TextButton.styleFrom(foregroundColor: AppColors.danger),
                         onPressed: () => setState(() {
                           _newImage = null;
+                          _avatarUpload = null;
                           _removeImage = true;
                         }),
                         child: const Text('Remove'),

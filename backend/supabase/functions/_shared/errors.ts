@@ -8,7 +8,8 @@ export function mapDbError(e: DbErrorLike): HttpError {
   const message = e.message ?? 'Something went wrong.';
   const table: Record<string, number> = {
     UNAUTHENTICATED: 401, FORBIDDEN: 403, ORDER_NOT_FOUND: 404, PAYMENT_UNKNOWN: 404,
-    RATE_LIMITED: 429,
+    RATE_LIMITED: 429, ACCOUNT_BLOCKED: 403, CHAT_NOT_FOUND: 404, CHAT_NOT_ACTIVE: 409, CHAT_DISCONNECTED: 409,
+    MANAGER_NOT_FOUND: 404, COMPLAINT_NOT_FOUND: 404,
   };
   // PostgREST reports an invalid/expired JWT as PGRST301/PGRST302.
   if (e.code === 'PGRST301' || e.code === 'PGRST302' || /JWT/i.test(message)) return new HttpError(401, 'UNAUTHENTICATED', 'Please sign in again.');

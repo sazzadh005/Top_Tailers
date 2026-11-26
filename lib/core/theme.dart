@@ -142,12 +142,26 @@ class AppTheme {
         elevation: 3,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       ),
+      // Explicit label colours: a theme labelStyle without a colour replaces the
+      // Material default (which carries the colour), so unselected chip labels
+      // came out invisible (white on white) inside bottom sheets.
       chipTheme: ChipThemeData(
         backgroundColor: Colors.white,
         selectedColor: AppColors.burgundy,
+        disabledColor: const Color(0xFFF1F1F1),
+        checkmarkColor: Colors.white,
         side: const BorderSide(color: AppColors.fieldBorder),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        labelStyle: const TextStyle(fontWeight: FontWeight.w600),
+        labelStyle: TextStyle(
+          fontWeight: FontWeight.w600,
+          color: WidgetStateColor.resolveWith(
+            (states) => states.contains(WidgetState.selected) ? Colors.white : AppColors.ink,
+          ),
+        ),
+        secondaryLabelStyle: const TextStyle(
+          fontWeight: FontWeight.w600,
+          color: Colors.white,
+        ),
       ),
       listTileTheme: const ListTileThemeData(
         iconColor: AppColors.burgundy,

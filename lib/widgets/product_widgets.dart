@@ -105,9 +105,11 @@ class ProductVisual extends StatelessWidget {
     this.colorName,
     this.borderRadius = 12,
     this.iconSize = 36,
+    this.fit = BoxFit.cover,
   });
 
   final Product product;
+  final BoxFit fit;
 
   /// Gallery position: uploaded images first, then generated swatches.
   final int index;
@@ -122,6 +124,7 @@ class ProductVisual extends StatelessWidget {
     if (index < images.length) {
       content = AppImage(
         source: images[index],
+        fit: fit,
         width: double.infinity,
         height: double.infinity,
         fallback: _swatch(0),

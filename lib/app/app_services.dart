@@ -7,6 +7,7 @@ import '../data/mock/mock_order_repository.dart';
 import '../data/mock/mock_pricing_repositories.dart';
 import '../data/mock/mock_store.dart';
 import '../repositories/repositories.dart';
+import '../repositories/support_repository.dart';
 
 /// Single place where data sources are chosen. To go live, build an
 /// AppServices whose members call the real backend and pass it to
@@ -24,6 +25,7 @@ class AppServices {
     required this.requests,
     required this.wishlist,
     required this.images,
+    this.support,
     this.isDemoData = false,
   });
 
@@ -38,6 +40,10 @@ class AppServices {
   final RequestRepository requests;
   final WishlistRepository wishlist;
   final ImageUploader images;
+
+  /// Users management, complaints and support chat. Null in the in-memory demo
+  /// (those features need the real backend), so the UI hides them there.
+  final SupportRepository? support;
 
   /// True only for the in-memory mock. Drives the "demo data" banner and
   /// hides demo-only helpers (sample logins, demo voucher codes) in real mode.

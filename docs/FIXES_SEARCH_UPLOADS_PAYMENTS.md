@@ -11,3 +11,8 @@ Fix: validation/reading through the cross-platform `XFile`; upload via `Multipar
 
 ## 3. Online payment
 Root cause (reproduced on PostgreSQL 16): when the verified gateway answer did not match (amount, currency, store, transaction id, missing amount) `record_payment_result` released the hidden draft, so a payment the server could not verify produced a visible placed order. Migration `20261121000010` keeps the draft hidden, flags the payment for review and tells the customer no order was placed. The "I have paid - check status" button is removed; status is still read automatically (polling and on return to the app). Failed, cancelled, expired and pending results already kept the order hidden.
+
+## 4. Layout fixes (admin dashboard, admin orders, product page)
+* Dashboard: `StatCard` is more compact and `ResponsiveWrap` lays tiles out in equal-height rows with at least two columns (`minColumns: 2`). Taps and numbers are unchanged.
+* Orders: the 1 px "bottom overflowed" stripe came from an `IntrinsicHeight` row around a `Wrap`. The card now uses a left border for the status colour (no intrinsic measuring) and is shorter (customer/date on one line, items on one line).
+* Product page: sizes were stacked because each button was a `Container` with `alignment`, which expands to the full row width; it now shrink-wraps so sizes sit side by side. The gallery is shorter (max 240 px on phones), slides by touch, mouse drag or arrows, and a tap opens a full-screen viewer (swipe between photos, pinch or double-tap to zoom).

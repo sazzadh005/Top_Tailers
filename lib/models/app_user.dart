@@ -1,6 +1,6 @@
 import 'measurements.dart';
 
-enum UserRole { customer, admin }
+enum UserRole { customer, admin, manager }
 
 /// Mirrors the `users` collection in the SRS (name, email, phone, address,
 /// profileImage, role, createdAt) plus saved body measurements.
@@ -19,6 +19,8 @@ class AppUser {
     this.profileImage,
     this.profileImagePublicId,
     this.measurements = BodyMeasurements.empty,
+    this.permissions = const <String>{},
+    this.managerRole,
   });
 
   final String id;
@@ -34,7 +36,22 @@ class AppUser {
   final DateTime createdAt;
   final BodyMeasurements measurements;
 
+  /// Permission keys granted through the manager's role (empty for others).
+  final Set<String> permissions;
+
+  /// Name of the manager's role (null for customers and the admin).
+  final String? managerRole;
+
   bool get isAdmin => role == UserRole.admin;
+  bool get isManager => role == UserRole.manager;
+  bool get isCustomer => role == UserRole.customer;
+
+  /// Staff are the admin and managers. This only shapes the UI; every action
+  /// is authorised again by the backend.
+  bool get isStaff => isAdmin || isManager;
+
+  /// The admin holds every permission; a manager holds those of their role.
+  bool can(String permission) => isAdmin || permissions.contains(permission);
 
   String get initials {
     final parts =
@@ -66,6 +83,8 @@ class AppUser {
       role: role,
       createdAt: createdAt,
       measurements: measurements ?? this.measurements,
+      permissions: permissions,
+      managerRole: managerRole,
     );
   }
 }

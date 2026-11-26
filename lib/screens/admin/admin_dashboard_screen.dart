@@ -263,11 +263,13 @@ class AdminDashboardScreen extends StatelessWidget {
           const SizedBox(height: 16),
           if (loading)
             ResponsiveWrap(
-              minTileWidth: 180,
-              children: [for (var i = 0; i < 6; i++) const SkeletonBox(height: 124, radius: 20)],
+              minTileWidth: 150,
+              spacing: 12,
+              minColumns: 2,
+              children: [for (var i = 0; i < 6; i++) const SkeletonBox(height: 104, radius: 20)],
             )
           else
-            ResponsiveWrap(minTileWidth: 180, children: stats),
+            ResponsiveWrap(minTileWidth: 150, spacing: 12, minColumns: 2, children: stats),
           const SizedBox(height: 16),
           if (wide) ...[
             Row(

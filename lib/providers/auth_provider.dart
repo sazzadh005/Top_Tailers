@@ -46,7 +46,9 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<void> _init(Duration splash) async {
-    if (splash != Duration.zero) await Future<void>.delayed(splash);
+    // The splash is a minimum display time, not extra waiting: restore the
+    // session while it is showing instead of after it.
+    final minSplash = splash == Duration.zero ? null : Future<void>.delayed(splash);
     try {
       final restored = await _repo.restoreSession();
       // A login that happened while restoring wins.
@@ -54,6 +56,7 @@ class AuthProvider extends ChangeNotifier {
     } catch (_) {
       // No usable session: start signed out.
     }
+    if (minSplash != null) await minSplash;
     _initializing = false;
     _safeNotify();
   }
@@ -132,7 +135,7 @@ class AuthProvider extends ChangeNotifier {
   /// Throws [AppException] when the server refuses (e.g. orders in progress).
   Future<void> deleteAccount() async {
     final current = _user;
-    if (current == null || current.isAdmin) return;
+    if (current == null || !current.isCustomer) return;
     await _repo.deleteAccount();
     _user = null;
     notifyListeners();

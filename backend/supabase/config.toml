@@ -25,3 +25,9 @@ verify_jwt = true
 
 [functions.cloudinary-cleanup]
 verify_jwt = false   # authenticates itself: admin JWT or x-cron-secret header
+
+[functions.chat]
+verify_jwt = true
+
+[functions.admin-managers]
+verify_jwt = true

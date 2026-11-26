@@ -25,8 +25,6 @@
   and the database only accepts image URLs from the shop's own Cloudinary folders.
 
 ## Known limitations
-* Android's Gradle still applies the Firebase `google-services` plugin and `google-services.json` remains
-  (harmless, unused). Remove them when you are sure you will not use Firebase.
 * Order lists load the newest 100 orders (server supports paging; the app does not page yet).
 * Registration with email confirmation ON is only a message ("check your email"), not a full verification flow.
 * Cloudinary's per-file size limit is enforced by the app (5 MB), not by the server signature.

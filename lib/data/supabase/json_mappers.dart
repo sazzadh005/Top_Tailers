@@ -51,11 +51,17 @@ AppUser userFromJson(Json j) => AppUser(
       email: j['email'] as String,
       phone: (j['phone'] as String?) ?? '',
       address: (j['address'] as String?) ?? '',
-      role: (j['role'] as String) == 'admin' ? UserRole.admin : UserRole.customer,
+      role: switch (j['role'] as String) {
+        'admin' => UserRole.admin,
+        'manager' => UserRole.manager,
+        _ => UserRole.customer,
+      },
       createdAt: _dt(j['createdAt']),
       profileImage: _str(j['profileImage']),
       profileImagePublicId: _str(j['profileImagePublicId']),
       measurements: measurementsFromJson(j['measurements']),
+      permissions: {for (final p in (j['permissions'] as List? ?? const [])) p as String},
+      managerRole: _str(j['managerRole']),
     );
 
 CustomerSummary customerSummaryFromJson(Json j) => CustomerSummary(

@@ -28,7 +28,17 @@ class CloudinaryUploader implements ImageUploader {
   @override
   Future<UploadedImage> uploadAvatar(String localPath) => _upload(localPath, 'avatar');
 
+  /// Complaint screenshots/photos (not part of [ImageUploader]: only the
+  /// Supabase backend has complaints).
+  Future<UploadedImage> uploadComplaintImage(String localPath) => _upload(localPath, 'complaint');
+
   Future<UploadedImage> _upload(String path, String scope) async {
+    // Ask the server for the signed ticket while the file is being read: the two
+    // round trips used to run one after the other.
+    final ticketFuture = _client.functions.invoke('cloudinary-sign', body: {'scope': scope});
+    // If reading fails below we return early; make sure the ticket request's error is not unhandled.
+    ticketFuture.then<void>((_) {}, onError: (_) {});
+
     // XFile reads a file path on mobile and a blob: URL on the web (dart:io File cannot).
     final Uint8List bytes;
     try {
@@ -40,7 +50,7 @@ class CloudinaryUploader implements ImageUploader {
       throw AppException('Image is too large. Please choose one under 5 MB.');
     }
     try {
-      final res = await _client.functions.invoke('cloudinary-sign', body: {'scope': scope});
+      final res = await ticketFuture;
       final t = res.data;
       if (t is! Map) throw AppException('Could not prepare the upload. Please try again.');
 

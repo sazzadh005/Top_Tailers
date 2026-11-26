@@ -1,8 +1,10 @@
 import { initiatePayment, verifyTransaction } from './aamarpay.ts';
 import { createUploadTicket, destroyAsset } from './cloudinary.ts';
 import * as sslcommerz from './sslcommerz.ts';
+import { decryptMessage, encryptMessage } from './chat_crypto.ts';
+import type { ChatKeys } from './chat_crypto.ts';
 import {
-  AamarPayConfig, CloudinaryConfig, FetchFn, GatewayName, HttpError, MediaDb, PaymentOutcome, PaymentsDb,
+  AamarPayConfig, ChatDb, CloudinaryConfig, FetchFn, GatewayName, HttpError, ManagersDb, MediaDb, PaymentOutcome, PaymentsDb,
   SslCommerzConfig, VerifiedTransaction,
 } from './types.ts';
 
@@ -216,6 +218,10 @@ export function makeCloudinarySignHandler(deps: SignDeps) {
       if (scope === 'product') {
         if (who.role !== 'admin') throw new HttpError(403, 'FORBIDDEN', 'Only the shop admin can upload product images.');
         publicId = `toptailers/products/${(deps.newId ?? (() => crypto.randomUUID()))()}`;
+      } else if (scope === 'complaint') {
+        // Customers attach screenshots to their complaints; managers and the admin add evidence later.
+        // The server picks the public id; the database only accepts attachments whose id was issued to the caller.
+        publicId = `toptailers/complaints/${(deps.newId ?? (() => crypto.randomUUID()))()}`;
       } else if (scope === 'avatar') {
         publicId = `toptailers/avatars/${who.id}`;   // each user can only ever touch their own avatar
         overwrite = true;
@@ -262,6 +268,133 @@ export function makeCleanupHandler(deps: CleanupDeps) {
       }
       if (done.length) await deps.db.completeCleanup(done);
       return json({ processed: done.length, failed });
+    } catch (e) {
+      return errorResponse(e);
+    }
+  };
+}
+
+// ------------------------------------------------------- chat (encrypted support messages)
+export interface ChatDeps { db: ChatDb; keys: ChatKeys; newId?: () => string }
+
+const MAX_CHAT_CHARS = 2000;
+
+/**
+ * POST { action: 'send', sessionId, body } or { action: 'messages', sessionId, after? }.
+ * Authorisation is decided by the database as the CALLER (RLS-grade rules live in SQL); this function
+ * only encrypts on the way in and decrypts on the way out. Keys never leave this function.
+ */
+export function makeChatHandler(deps: ChatDeps) {
+  return async (req: Request): Promise<Response> => {
+    try {
+      if (req.method !== 'POST') throw new HttpError(405, 'METHOD', 'Use POST.');
+      const token = bearer(req);
+      const body = await readJson(req);
+      const action = String(body.action ?? '');
+      const sessionId = String(body.sessionId ?? '');
+      if (!UUID.test(sessionId)) throw new HttpError(400, 'CHAT_INVALID', 'Invalid chat.');
+
+      if (action === 'send') {
+        const text = typeof body.body === 'string' ? body.body.trim() : '';
+        if (text.length < 1 || text.length > MAX_CHAT_CHARS) {
+          throw new HttpError(400, 'MESSAGE_INVALID', `Write a message of up to ${MAX_CHAT_CHARS} characters.`);
+        }
+        const sender = await deps.db.prepareSend(token, sessionId);
+        const id = (deps.newId ?? (() => crypto.randomUUID()))();
+        const { ciphertext, keyVersion } = await encryptMessage(deps.keys, text, { sessionId, messageId: id, senderId: sender.senderId });
+        const stored = await deps.db.store({ id, sessionId, senderId: sender.senderId, senderRole: sender.senderRole, ciphertext, keyVersion });
+        return json({ message: { id: stored.id, sessionId, senderId: sender.senderId, senderRole: sender.senderRole, body: text, createdAt: stored.createdAt } });
+      }
+
+      if (action === 'messages') {
+        let after: string | null = null;
+        if (body.after !== undefined && body.after !== null) {
+          const t = Date.parse(String(body.after));
+          if (Number.isNaN(t)) throw new HttpError(400, 'CHAT_INVALID', 'Invalid time.');
+          after = new Date(t).toISOString();
+        }
+        const scope = await deps.db.authorizeRead(token, sessionId);
+        const rows = await deps.db.fetch(sessionId, scope, after, 200);
+        const messages = [];
+        for (const r of rows) {
+          let text: string | null = null;
+          try {
+            text = await decryptMessage(deps.keys, r.ciphertext, r.keyVersion, { sessionId, messageId: r.id, senderId: r.senderId });
+          } catch { /* altered, re-attributed or unknown-key message: never shown as genuine */ }
+          messages.push({ id: r.id, sessionId, senderId: r.senderId, senderRole: r.senderRole, senderName: r.senderName,
+            body: text, unreadable: text === null, createdAt: r.createdAt });
+        }
+        return json({ scope, messages });
+      }
+      throw new HttpError(400, 'ACTION_INVALID', 'Unknown action.');
+    } catch (e) {
+      return errorResponse(e);
+    }
+  };
+}
+
+// ------------------------------------------------------- admin-managers
+export interface ManagersDeps { db: ManagersDb }
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+/**
+ * Admin-only account operations that need the service role: creating a manager's sign-in and
+ * disabling/re-enabling/resetting it. Every other manager operation is a plain admin RPC.
+ */
+export function makeManagersHandler(deps: ManagersDeps) {
+  return async (req: Request): Promise<Response> => {
+    try {
+      if (req.method !== 'POST') throw new HttpError(405, 'METHOD', 'Use POST.');
+      const token = bearer(req);
+      let who;
+      try { who = await deps.db.whoAmI(token); } catch (e) {
+        if (e instanceof HttpError && e.status !== 500) throw e;
+        throw new HttpError(401, 'UNAUTHENTICATED', 'Please sign in.');
+      }
+      if (who.role !== 'admin') throw new HttpError(403, 'FORBIDDEN', 'Only the shop admin can manage managers.');
+      const body = await readJson(req);
+      const action = String(body.action ?? '');
+
+      if (action === 'create') {
+        const name = String(body.name ?? '').trim();
+        const email = String(body.email ?? '').trim().toLowerCase();
+        const phone = String(body.phone ?? '').trim();
+        const password = String(body.password ?? '');
+        const roleId = String(body.roleId ?? '');
+        if (name.length < 2 || name.length > 80) throw new HttpError(400, 'MANAGER_INVALID', 'Enter the manager\'s name.');
+        if (!EMAIL.test(email) || email.length > 254) throw new HttpError(400, 'MANAGER_INVALID', 'Enter a valid email address.');
+        if (password.length < 8 || password.length > 72) throw new HttpError(400, 'MANAGER_INVALID', 'Password must be 8 to 72 characters.');
+        if (!UUID.test(roleId)) throw new HttpError(400, 'MANAGER_INVALID', 'Choose a role for the manager.');
+        const id = await deps.db.createAuthUser({ email, password, name, phone });
+        try {
+          const manager = await deps.db.promote(id, roleId, who.id);
+          return json({ manager }, 201);
+        } catch (e) {
+          // Never leave a half-created account behind (a customer sign-in nobody asked for).
+          try { await deps.db.deleteAuthUser(id); } catch { /* best effort */ }
+          throw e;
+        }
+      }
+
+      const target = String(body.managerId ?? '');
+      if (!UUID.test(target)) throw new HttpError(400, 'MANAGER_INVALID', 'Invalid manager.');
+      const ids = await deps.db.listManagerIds(token);
+      if (!ids.includes(target)) throw new HttpError(404, 'MANAGER_NOT_FOUND', 'Manager not found.');
+
+      if (action === 'block' || action === 'unblock') {
+        const blocked = action === 'block';
+        const manager = await deps.db.setBlocked(token, target, blocked, String(body.reason ?? ''));
+        await deps.db.setBanned(target, blocked);   // refresh tokens stop working too
+        return json({ manager });
+      }
+      if (action === 'reset_password') {
+        const password = String(body.password ?? '');
+        if (password.length < 8 || password.length > 72) throw new HttpError(400, 'MANAGER_INVALID', 'Password must be 8 to 72 characters.');
+        await deps.db.setPassword(target, password);
+        return json({ ok: true });
+      }
+      throw new HttpError(400, 'ACTION_INVALID', 'Unknown action.');
     } catch (e) {
       return errorResponse(e);
     }

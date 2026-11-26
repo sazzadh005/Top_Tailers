@@ -3,7 +3,7 @@
     "short_name": "Top Tailers",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#7B1E3A",
+    "background_color": "#FDEFE1",
     "theme_color": "#7B1E3A",
     "description": "Fine fabrics. Perfect tailoring.",
     "orientation": "portrait-primary",

@@ -474,12 +474,12 @@ class BrandMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(size * 0.22);
     return Container(
       height: size,
       width: size,
       decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: AppColors.burgundy,
+        borderRadius: radius,
         boxShadow: [
           BoxShadow(
             color: AppColors.burgundy.withValues(alpha: 0.35),
@@ -488,10 +488,13 @@ class BrandMark extends StatelessWidget {
           ),
         ],
       ),
-      child: Icon(
-        Icons.content_cut,
-        size: size * 0.5,
-        color: Colors.white,
+      child: ClipRRect(
+        borderRadius: radius,
+        child: Image.asset(
+          'assets/images/logo.png',
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.medium,
+        ),
       ),
     );
   }

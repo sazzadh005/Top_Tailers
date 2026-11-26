@@ -8,18 +8,21 @@ import '../../providers/auth_provider.dart';
 import '../../providers/catalog_provider.dart';
 import '../../providers/customers_provider.dart';
 import '../../providers/feedback_provider.dart';
+import '../../providers/notifications_provider.dart';
 import '../../providers/orders_provider.dart';
 import '../../providers/requests_provider.dart';
 import '../../widgets/ui.dart';
+import '../shared/notifications_screen.dart';
 import '../shared/orders_screen.dart';
 import '../shared/profile_screen.dart';
 import '../shared/user_avatar.dart';
-import 'admin_customers_screen.dart';
+import '../support/service_hub_screen.dart';
+import 'users_screen.dart';
 import 'admin_dashboard_screen.dart';
 import 'admin_inbox_screen.dart';
 import 'admin_products_screen.dart';
 
-/// Shop Admin home: Dashboard, Products, Orders, Customers, Inbox, and the
+/// Shop Admin home: Dashboard, Products, Orders, Users, Inbox, Service, and the
 /// Profile page (opened from the sidebar footer or the avatar).
 ///
 /// The role split is a demonstration convenience. A real backend must
@@ -34,14 +37,15 @@ class AdminShell extends StatefulWidget {
 class _AdminShellState extends State<AdminShell> {
   int _index = 0;
 
-  static const int _profileTab = 5;
+  static const int _profileTab = 6;
 
   static const List<String> _titles = [
     'Dashboard',
     'Products',
     'Orders',
-    'Customers',
+    'Users',
     'Feedback & Requests',
+    'Customer service',
     'My Profile',
   ];
 
@@ -49,8 +53,9 @@ class _AdminShellState extends State<AdminShell> {
     'Shop performance at a glance',
     'Catalogue, pricing and discounts',
     'Track and fulfil customer orders',
-    'Accounts, spending and discounts',
+    'Customers and shop managers',
     'Customer feedback, suggestions and restock requests',
+    'Complaints and live chat',
     'Your account',
   ];
 
@@ -66,6 +71,7 @@ class _AdminShellState extends State<AdminShell> {
       context.read<CustomersProvider>().load(admin);
       context.read<FeedbackProvider>().loadAll();
       context.read<RequestsProvider>().loadAll();
+      context.read<NotificationsProvider>().load(admin.id);
     });
   }
 
@@ -81,6 +87,7 @@ class _AdminShellState extends State<AdminShell> {
           r.suggestions.where(_isOpen).length +
           r.restocks.where((x) => _isOpenStatus(x.status)).length,
     );
+    final unread = context.select<NotificationsProvider, int>((n) => n.unreadCount);
     final user = context.select<AuthProvider, AppUser?>((a) => a.user);
 
     return PopScope(
@@ -115,7 +122,7 @@ class _AdminShellState extends State<AdminShell> {
           const NavItem(
             icon: Icons.people_outline,
             selectedIcon: Icons.people,
-            label: 'Customers',
+            label: 'Users',
           ),
           NavItem(
             icon: Icons.inbox_outlined,
@@ -123,8 +130,24 @@ class _AdminShellState extends State<AdminShell> {
             label: 'Inbox',
             badge: openRequests,
           ),
+          const NavItem(
+            icon: Icons.support_agent_outlined,
+            selectedIcon: Icons.support_agent,
+            label: 'Service',
+          ),
         ],
         actions: [
+          IconButton(
+            tooltip: 'Notifications',
+            icon: Badge(
+              label: Text('$unread'),
+              isLabelVisible: unread > 0,
+              child: const Icon(Icons.notifications_outlined),
+            ),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const NotificationsScreen()),
+            ),
+          ),
           if (user != null && !Breakpoints.isWide(context))
             IconButton(
               tooltip: 'My profile',
@@ -141,8 +164,9 @@ class _AdminShellState extends State<AdminShell> {
             AdminDashboardScreen(onNavigate: _go),
             const AdminProductsScreen(),
             const OrdersScreen(adminView: true),
-            const AdminCustomersScreen(),
+            const UsersScreen(),
             const AdminInboxScreen(),
+            const ServiceHubScreen(),
             const ProfileScreen(),
           ],
         ),

@@ -69,3 +69,10 @@ so the backend and the Flutter integration were **rebuilt from the session recor
 - `python3 backend/tools/contract_check.py .` passes (258 keys/parameters). Fixtures for vouchers and orders were refreshed by hand to match
   the current SQL (`refund`, `productIds`, `customerIds`); re-run `npm run fixtures` in `backend/` to regenerate them from the database.
 - Removed stale `android/.gradle` and `android/.kotlin` build caches (a Kotlin daemon error log was bundled in them; not a code problem).
+
+## 2026-11-26 - Users (managers), Complaints, Support chat
+Backend: migrations 12-15, Edge functions `chat` and `admin-managers`. Flutter: Users tabs, manager shell, complaint
+flow, staff queue, SLA settings, live chat. Executed: SQL suites `backend/tests/pg/*` (RBAC, complaints+SLA,
+no-manager, chat), `concurrency.sh`, Edge tests (50 passing). NOT executed: any Dart code (no Flutter SDK),
+including `test/support_features_test.dart`; the pglite `.mjs` suites; `payments_e2e.test.ts` (needs
+`@electric-sql/pglite`). Run `flutter pub get && flutter analyze && flutter test` first.

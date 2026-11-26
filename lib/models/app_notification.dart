@@ -17,7 +17,7 @@ class AppNotification {
   final DateTime? createdAt;
   final bool read;
 
-  /// Tolerant parser for API/Firestore-style maps (timestamp as ISO text).
+  /// Tolerant parser for API-style maps (timestamp as ISO text).
   factory AppNotification.fromMap(Map<String, Object?> map) {
     final raw = map['createdAt'];
     return AppNotification(

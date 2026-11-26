@@ -4,7 +4,11 @@ import 'package:provider/provider.dart';
 import '../../core/app_exception.dart';
 import '../../core/format.dart';
 import '../../core/theme.dart';
+import '../../app/app_services.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/chat_provider.dart';
+import '../../providers/complaints_provider.dart';
+import '../../providers/managers_provider.dart';
 import '../../providers/cart_provider.dart';
 import '../../providers/catalog_provider.dart';
 import '../../providers/customers_provider.dart';
@@ -21,6 +25,9 @@ import 'edit_profile_screen.dart';
 import 'measurements_screen.dart';
 import 'my_feedback_screen.dart';
 import 'requests_screen.dart';
+import '../support/complaint_form_screen.dart';
+import '../support/my_complaints_screen.dart';
+import '../support/support_chat_screen.dart';
 import 'user_avatar.dart';
 
 /// Profile tab used by both customers and administrators.
@@ -44,6 +51,9 @@ class ProfileScreen extends StatelessWidget {
     final feedback = context.read<FeedbackProvider>();
     final requests = context.read<RequestsProvider>();
     final customers = context.read<CustomersProvider>();
+    final managers = context.read<ManagersProvider>();
+    final complaints = context.read<ComplaintsProvider>();
+    final chats = context.read<ChatProvider>();
     final catalog = context.read<CatalogProvider>();
     final vouchers = context.read<VouchersProvider>();
     Navigator.of(context).popUntil((route) => route.isFirst);
@@ -54,6 +64,9 @@ class ProfileScreen extends StatelessWidget {
     feedback.reset();
     requests.reset();
     customers.reset();
+    managers.reset();
+    complaints.reset();
+    chats.reset();
     catalog.reset();
     vouchers.reset();
     auth.logout();
@@ -82,6 +95,8 @@ class ProfileScreen extends StatelessWidget {
     final requests = context.read<RequestsProvider>();
     final customers = context.read<CustomersProvider>();
     final catalog = context.read<CatalogProvider>();
+    final complaints = context.read<ComplaintsProvider>();
+    final chats = context.read<ChatProvider>();
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     try {
@@ -98,6 +113,8 @@ class ProfileScreen extends StatelessWidget {
     feedback.reset();
     requests.reset();
     customers.reset();
+    complaints.reset();
+    chats.reset();
     catalog.reset();
     messenger.showSnackBar(const SnackBar(content: Text('Your account has been deleted.')));
   }
@@ -131,6 +148,7 @@ class ProfileScreen extends StatelessWidget {
     final user = context.watch<AuthProvider>().user;
     if (user == null) return const SizedBox.shrink();
     final wishCount = context.watch<WishlistProvider>().count;
+    final supportAvailable = context.read<AppServices>().support != null;
 
     final wide = Breakpoints.isWide(context);
 
@@ -166,9 +184,9 @@ class ProfileScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 10),
                 Pill(
-                  label: user.isAdmin ? 'Shop Admin' : 'Customer',
+                  label: user.isAdmin ? 'Shop Admin' : (user.isManager ? 'Shop Manager' : 'Customer'),
                   color: AppColors.burgundy,
-                  icon: user.isAdmin
+                  icon: user.isStaff
                       ? Icons.admin_panel_settings_outlined
                       : Icons.person_outline,
                 ),
@@ -214,7 +232,7 @@ class ProfileScreen extends StatelessWidget {
             title: 'Edit profile',
             page: () => const EditProfileScreen(),
           ),
-          if (!user.isAdmin) ...[
+          if (user.isCustomer) ...[
             _menuTile(
               context,
               icon: Icons.straighten,
@@ -243,6 +261,26 @@ class ProfileScreen extends StatelessWidget {
               title: 'Suggestions & restock requests',
               page: () => const RequestsScreen(),
             ),
+            if (supportAvailable) ...[
+              _menuTile(
+                context,
+                icon: Icons.report_problem_outlined,
+                title: 'Raise a complaint',
+                page: () => const ComplaintFormScreen(),
+              ),
+              _menuTile(
+                context,
+                icon: Icons.support_agent_outlined,
+                title: 'My complaints',
+                page: () => const MyComplaintsScreen(),
+              ),
+              _menuTile(
+                context,
+                icon: Icons.chat_bubble_outline,
+                title: 'Live support chat',
+                page: () => const SupportChatScreen(),
+              ),
+            ],
           ],
         ],
       ),
@@ -260,7 +298,7 @@ class ProfileScreen extends StatelessWidget {
           icon: const Icon(Icons.logout),
           label: const Text('Log Out'),
         ),
-        if (!user.isAdmin) ...[
+        if (user.isCustomer) ...[
           const SizedBox(height: 8),
           TextButton.icon(
             style: TextButton.styleFrom(foregroundColor: AppColors.danger),

@@ -9,6 +9,7 @@ import '../../core/theme.dart';
 import '../../core/validators.dart';
 import '../../domain/discount.dart';
 import '../../models/product.dart';
+import '../../models/uploaded_image.dart';
 import '../../providers/catalog_provider.dart';
 import '../../widgets/app_image.dart';
 import '../../widgets/common.dart';
@@ -72,6 +73,11 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
 
   /// Cloudinary public id for each already-uploaded image URL.
   final Map<String, String> _publicIds = {};
+
+  /// Uploads started the moment a photo is picked, keyed by local path. Saving
+  /// only waits for whatever is still in flight, so the admin is not left
+  /// waiting for the network after tapping Save.
+  final Map<String, Future<UploadedImage>> _uploads = {};
   String? _status;
   bool _busy = false;
   String? _codeError;
@@ -145,7 +151,23 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       return;
     }
     final path = await pickImagePath(context);
-    if (path != null && mounted) setState(() => _images.add(path));
+    if (path != null && mounted) {
+      setState(() => _images.add(path));
+      _startUpload(path);
+    }
+  }
+
+  /// Begins uploading [path] in the background and remembers the attempt.
+  Future<UploadedImage> _startUpload(String path) {
+    final future = context.read<AppServices>().images.uploadProductImage(path);
+    // Errors surface when Save awaits the upload; this only keeps them from being "unhandled".
+    future.then<void>((_) {}, onError: (_) {});
+    return _uploads[path] = future;
+  }
+
+  void _removeImageAt(int i) {
+    final removed = _images.removeAt(i);
+    _uploads.remove(removed);
   }
 
   Future<void> _save() async {
@@ -200,7 +222,6 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     // Images: new local photos are uploaded to Cloudinary with a server-signed
     // ticket. Uploaded entries replace the local path at once, so a retry after
     // a failed save never uploads the same photo twice.
-    final uploader = context.read<AppServices>().images;
     setState(() {
       _busy = true;
       _status = null;
@@ -215,9 +236,16 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
           publicIds.add(_publicIds[path] ?? '');
           continue;
         }
-        setState(() => _status = 'Uploading image ${i + 1} of ${_images.length}...');
-        final up = await uploader.uploadProductImage(path);
+        setState(() => _status = 'Finishing image ${i + 1} of ${_images.length}...');
+        final UploadedImage up;
+        try {
+          up = await (_uploads[path] ?? _startUpload(path));
+        } catch (_) {
+          _uploads.remove(path); // the next Save starts a fresh attempt
+          rethrow;
+        }
         if (!mounted) return;
+        _uploads.remove(path);
         _publicIds[up.url] = up.publicId;
         setState(() => _images[i] = up.url);
         urls.add(up.url);
@@ -319,7 +347,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                               right: 2,
                               top: 2,
                               child: InkWell(
-                                onTap: () => setState(() => _images.removeAt(i)),
+                                onTap: () => setState(() => _removeImageAt(i)),
                                 child: const CircleAvatar(
                                   radius: 12,
                                   backgroundColor: AppColors.danger,

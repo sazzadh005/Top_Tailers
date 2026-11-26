@@ -90,7 +90,7 @@ export interface PaymentsDb {
 
 export interface WhoAmI {
   id: string;
-  role: 'customer' | 'admin';
+  role: 'customer' | 'manager' | 'admin';
 }
 
 export interface MediaDb {
@@ -100,6 +100,39 @@ export interface MediaDb {
   claimCleanup(limit: number): Promise<string[]>;
   completeCleanup(ids: string[]): Promise<void>;
   failCleanup(id: string, error: string): Promise<void>;
+}
+
+// ----- support chat -----
+export interface ChatSender { senderId: string; senderRole: 'customer' | 'officer' }
+export interface ChatRow {
+  id: string; senderId: string; senderRole: string; senderName: string;
+  ciphertext: string; keyVersion: number; createdAt: string;
+}
+export interface ChatDb {
+  /** Runs as the caller: may they send to this session right now? (also counts as customer activity) */
+  prepareSend(token: string, sessionId: string): Promise<ChatSender>;
+  /** Service role: stores ciphertext only. */
+  store(m: { id: string; sessionId: string; senderId: string; senderRole: string; ciphertext: string; keyVersion: number }): Promise<{ id: string; createdAt: string }>;
+  /** Runs as the caller: may they read this session, and is it active or history? */
+  authorizeRead(token: string, sessionId: string): Promise<'active' | 'history'>;
+  fetch(sessionId: string, scope: 'active' | 'history', after: string | null, limit: number): Promise<ChatRow[]>;
+}
+
+// ----- manager accounts (admin only) -----
+export interface ManagersDb {
+  /** Runs as the caller. */
+  whoAmI(token: string): Promise<WhoAmI>;
+  /** Service role: creates the sign-in; returns its id. Throws HttpError(409, 'EMAIL_TAKEN') for duplicates. */
+  createAuthUser(u: { email: string; password: string; name: string; phone: string }): Promise<string>;
+  deleteAuthUser(id: string): Promise<void>;
+  /** Service role. */
+  promote(userId: string, roleId: string, createdBy: string): Promise<unknown>;
+  /** Runs as the caller (admin): the manager list, used to confirm a target really is a manager. */
+  listManagerIds(token: string): Promise<string[]>;
+  setBlocked(token: string, id: string, blocked: boolean, reason: string): Promise<unknown>;
+  /** Service role: sign-in level ban so refresh tokens stop working too. */
+  setBanned(id: string, banned: boolean): Promise<void>;
+  setPassword(id: string, password: string): Promise<void>;
 }
 
 /** A failure with a safe, user-facing message. */

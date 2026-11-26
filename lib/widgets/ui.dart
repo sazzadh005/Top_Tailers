@@ -465,34 +465,34 @@ class StatCard extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(12),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
                   Container(
-                    height: 40,
-                    width: 40,
+                    height: 34,
+                    width: 34,
                     decoration: BoxDecoration(
                       color: color.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(10),
                     ),
-                    child: Icon(icon, size: 20, color: color),
+                    child: Icon(icon, size: 18, color: color),
                   ),
                   const Spacer(),
                   if (onTap != null)
                     const Icon(Icons.chevron_right, size: 20, color: AppColors.muted),
                 ],
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 10),
               FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
                 child: Text(
                   value,
                   style: const TextStyle(
-                    fontSize: 24,
+                    fontSize: 22,
                     fontWeight: FontWeight.w800,
                     color: AppColors.ink,
                     letterSpacing: -0.4,
@@ -502,7 +502,7 @@ class StatCard extends StatelessWidget {
               const SizedBox(height: 2),
               Text(
                 label,
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context)
                     .textTheme
@@ -511,7 +511,7 @@ class StatCard extends StatelessWidget {
               ),
               if (hint != null)
                 Padding(
-                  padding: const EdgeInsets.only(top: 6),
+                  padding: const EdgeInsets.only(top: 4),
                   child: Text(
                     hint!,
                     maxLines: 2,
@@ -589,29 +589,45 @@ class ResponsiveWrap extends StatelessWidget {
     required this.children,
     this.minTileWidth = 220,
     this.spacing = 16,
+    this.minColumns = 1,
   });
 
   final List<Widget> children;
   final double minTileWidth;
   final double spacing;
 
+  /// Never use fewer columns than this, even on a narrow screen.
+  final int minColumns;
+
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final maxCols = children.isEmpty ? 1 : children.length;
-        final cols = ((constraints.maxWidth + spacing) / (minTileWidth + spacing))
-            .floor()
-            .clamp(1, maxCols)
-            .toInt();
-        final width = (constraints.maxWidth - spacing * (cols - 1)) / cols;
-        return Wrap(
-          spacing: spacing,
-          runSpacing: spacing,
-          children: [
-            for (final child in children) SizedBox(width: width, child: child),
-          ],
-        );
+        final fit = ((constraints.maxWidth + spacing) / (minTileWidth + spacing)).floor();
+        final cols = (fit < minColumns ? minColumns : fit).clamp(1, maxCols).toInt();
+        // Rows of equal-height tiles.
+        final rows = <Widget>[];
+        for (var start = 0; start < children.length; start += cols) {
+          final chunk = children.skip(start).take(cols).toList();
+          rows.add(
+            Padding(
+              padding: EdgeInsets.only(top: start == 0 ? 0 : spacing),
+              child: IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var j = 0; j < cols; j++) ...[
+                      if (j > 0) SizedBox(width: spacing),
+                      Expanded(child: j < chunk.length ? chunk[j] : const SizedBox.shrink()),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows);
       },
     );
   }
