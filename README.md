@@ -268,12 +268,12 @@ presenting sample data as real production data.
 
 The following accounts are available exclusively in demo mode.
 
-  Role         Email                  Password
-  ------------ ---------------------- --------------
-  Customer     customer@example.com   Customer@123
-  Customer     nusrat@example.com     Customer@123
-  Customer     tanvir@example.com     Customer@123
-  Shop Admin   admin@toptailers.com   Admin@123
+  Role        | Email                 | Password
+  ------------| ----------------------| --------------
+  Customer    | customer@example.com  | Customer@123
+  Customer    | nusrat@example.com    | Customer@123
+  Customer    | tanvir@example.com    | Customer@123
+  Shop Admin  | admin@toptailers.com  | Admin@123
 
 Demo account details:
 
