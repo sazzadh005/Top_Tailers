@@ -3,13 +3,14 @@ import 'package:provider/provider.dart';
 
 import '../../core/format.dart';
 import '../../core/theme.dart';
+import '../../models/support.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/chat_provider.dart';
 import '../../providers/load_state.dart';
 import '../../widgets/common.dart';
 import 'chat_room_screen.dart';
 
-/// Closed chats. Customers see their own; staff with chat permission see all.
+/// Closed chats, for staff holding chat.history. Customers have no chat history.
 /// [embedded] drops the Scaffold so it can live inside a tab.
 class ChatHistoryScreen extends StatefulWidget {
   const ChatHistoryScreen({super.key, this.embedded = false});
@@ -32,7 +33,7 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
   @override
   Widget build(BuildContext context) {
     final p = context.watch<ChatProvider>();
-    final staff = context.select<AuthProvider, bool>((a) => a.user?.isStaff ?? false);
+    final staff = context.select<AuthProvider, bool>((a) => a.user?.can(Perm.chatHistory) ?? false);
     Widget body;
     if (p.historyState == LoadState.loading && p.history.isEmpty) {
       body = const Center(child: CircularProgressIndicator());
@@ -60,7 +61,7 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
                 title: Text(who, style: const TextStyle(fontWeight: FontWeight.w700)),
                 subtitle: Text(
                   '${formatDateTime(h.startedAt)} to ${formatDateTime(h.closedAt)}\n'
-                  '${h.messageCount} messages - closed by ${_closer(h.closedByRole)}'
+                  '${h.messageCount} messages - ${_closer(h.closeReason ?? h.closedByRole)}'
                   '${staff && h.officerName != null ? ' - handled by ${h.officerName}' : ''}',
                   style: const TextStyle(color: AppColors.muted),
                 ),
@@ -71,7 +72,7 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
                     builder: (_) => ChatRoomScreen(
                       sessionId: h.id,
                       title: who,
-                      asCustomer: !staff,
+                      asCustomer: false,
                       archived: true,
                     ),
                   ),
@@ -87,9 +88,11 @@ class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
   }
 
   String _closer(String role) => switch (role) {
-        'customer' => 'the customer',
-        'admin' => 'the admin',
-        'officer' => 'a service officer',
+        'customer' => 'closed by the customer',
+        'admin' => 'closed by the admin',
+        'officer' => 'closed by a service officer',
+        'inactivity' => 'ended after inactivity',
+        'system' => 'ended after inactivity',
         _ => role,
       };
 }

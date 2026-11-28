@@ -133,6 +133,11 @@ export interface ManagersDb {
   /** Service role: sign-in level ban so refresh tokens stop working too. */
   setBanned(id: string, banned: boolean): Promise<void>;
   setPassword(id: string, password: string): Promise<void>;
+  /** Service role: the archived manager's details (throws MANAGER_NOT_FOUND / MANAGER_ALREADY_RESTORED). */
+  getDeletedManager(deletedId: string): Promise<{ id: string; name: string; email: string; phone: string; roleName: string | null; roleId: string | null }>;
+  markRestored(deletedId: string, newUserId: string, adminId: string, remarks: string): Promise<void>;
+  /** Runs as the caller: the database itself enforces the customers.suspend permission. */
+  setCustomerSuspended(token: string, id: string, suspended: boolean, remarks: string): Promise<unknown>;
 }
 
 /** A failure with a safe, user-facing message. */

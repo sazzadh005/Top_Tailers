@@ -79,7 +79,7 @@ class TopTailersApp extends StatelessWidget {
           create: (_) => OrdersProvider(services.orders, services.payments),
         ),
         ChangeNotifierProvider(
-          create: (_) => CustomersProvider(services.auth, services.discounts),
+          create: (_) => CustomersProvider(services.auth, services.discounts, services.support),
         ),
         ChangeNotifierProvider(
           create: (_) => NotificationsProvider(services.notifications),

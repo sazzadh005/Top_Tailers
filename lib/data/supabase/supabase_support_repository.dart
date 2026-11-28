@@ -123,8 +123,51 @@ class SupabaseSupportRepository implements SupportRepository {
   }
 
   @override
-  Future<void> deleteManager(String id) async {
-    await _rpc('admin_delete_manager', {'p_manager': id});
+  Future<void> deleteManager(String id, {String remarks = ''}) async {
+    await _rpc('admin_delete_manager', {'p_manager': id, 'p_remarks': remarks});
+  }
+
+  @override
+  Future<ManagerAccount> restoreManager(String deletedId,
+      {required String password, String? roleId, String remarks = ''}) async {
+    final d = await _fn('admin-managers', {
+      'action': 'restore',
+      'deletedId': deletedId,
+      'password': password,
+      if (roleId != null) 'roleId': roleId,
+      'remarks': remarks,
+    });
+    return ManagerAccount.fromJson(_map(d['manager']));
+  }
+
+  @override
+  Future<({List<Map<String, dynamic>> rows, bool truncated})> exportData(String kind, Map<String, dynamic> filter) async {
+    const fn = {'orders': 'admin_export_orders', 'customers': 'admin_export_customers', 'complaints': 'admin_export_complaints'};
+    final name = fn[kind];
+    if (name == null) throw AppException('Unknown export.');
+    final j = _map(await _rpc(name, {'p': filter}));
+    return (
+      rows: [for (final r in (j['rows'] as List? ?? const [])) _map(r)],
+      truncated: j['truncated'] == true,
+    );
+  }
+
+  @override
+  Future<ImportResult> importProducts(List<Map<String, String>> rows) async =>
+      ImportResult.fromJson(_map(await _rpc('admin_import_products', {'p_rows': rows})), 'updated');
+
+  @override
+  Future<ImportResult> importManagers(List<Map<String, String>> rows) async =>
+      ImportResult.fromJson(await _fn('admin-managers', {'action': 'import', 'rows': rows}), 'created');
+
+  @override
+  Future<void> setCustomerSuspended(String customerId, bool suspended, {String remarks = ''}) async {
+    // Edge function: the database checks customers.suspend, then the sign-in itself is banned / re-enabled.
+    await _fn('admin-managers', {
+      'action': suspended ? 'suspend_customer' : 'reactivate_customer',
+      'customerId': customerId,
+      'remarks': remarks,
+    });
   }
 
   @override
@@ -144,9 +187,10 @@ class SupabaseSupportRepository implements SupportRepository {
     required String description,
     required DateTime incidentAt,
     String? orderId,
+    String? customerId,
     List<ComplaintUpload> attachments = const [],
   }) async {
-    final j = await _rpc('submit_complaint', {
+    final j = await _rpc(customerId == null ? 'submit_complaint' : 'staff_submit_complaint', {
       'p': {
         'categoryId': categoryId,
         'subcategoryId': subcategoryId,
@@ -154,10 +198,17 @@ class SupabaseSupportRepository implements SupportRepository {
         'description': description.trim(),
         'incidentAt': incidentAt.toUtc().toIso8601String(),
         if (orderId != null) 'orderId': orderId,
+        if (customerId != null) 'customerId': customerId,
         'attachments': [for (final a in attachments) a.toJson()],
       },
     });
     return Complaint.fromJson(_map(j));
+  }
+
+  @override
+  Future<List<CustomerLookup>> searchCustomers(String query) async {
+    final j = await _rpc('staff_search_customers', {'p_query': query, 'p_limit': 10});
+    return [for (final e in (j as List? ?? const [])) CustomerLookup.fromJson(_map(e))];
   }
 
   @override
@@ -270,6 +321,27 @@ class SupabaseSupportRepository implements SupportRepository {
   Future<void> chatDisconnect(String sessionId) async {
     await _rpc('chat_disconnect', {'p_session': sessionId});
   }
+
+  @override
+  Future<void> chatOfficerHeartbeat(String sessionId) async {
+    await _rpc('chat_officer_heartbeat', {'p_session': sessionId});
+  }
+
+  @override
+  Future<ChatReportPage> adminChatReport(ChatReportFilter filter, {int limit = 50, int offset = 0}) async =>
+      ChatReportPage.fromJson(_map(await _rpc('admin_chat_report', {'p': filter.toJson(), 'p_limit': limit, 'p_offset': offset})));
+
+  @override
+  Future<ChatReportPage> adminChatExport(ChatReportFilter filter) async =>
+      ChatReportPage.fromJson(_map(await _rpc('admin_chat_export', {'p': filter.toJson()})));
+
+  @override
+  Future<int> adminChatInactivitySeconds() async =>
+      (_map(await _rpc('admin_get_chat_settings'))['inactivitySeconds'] as num).toInt();
+
+  @override
+  Future<int> adminSetChatInactivity(int seconds) async =>
+      (_map(await _rpc('admin_set_chat_inactivity', {'p_seconds': seconds}))['inactivitySeconds'] as num).toInt();
 
   @override
   Future<List<ChatSession>> chatSessions() async =>

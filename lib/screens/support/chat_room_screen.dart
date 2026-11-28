@@ -37,7 +37,6 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   final TextEditingController _text = TextEditingController();
   final ScrollController _scroll = ScrollController();
   int _shown = 0;
-  bool _resuming = false;
 
   @override
   void initState() {
@@ -60,6 +59,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   @override
   void dispose() {
+    _c?.leave();
     _c?.removeListener(_onChange);
     _c?.dispose();
     _text.dispose();
@@ -103,7 +103,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       context,
       title: 'Close this chat?',
       message: widget.asCustomer
-          ? 'The conversation is saved to your chat history. A new chat will start from scratch.'
+          ? 'This ends the conversation. A new chat will start from scratch and a closed chat is never reopened.'
           : 'The conversation is archived to Chat History and the customer is notified.',
       confirmLabel: 'Close chat',
       destructive: true,
@@ -114,19 +114,6 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
       if (mounted) showAppSnack(context, errorText(e), error: true);
-    }
-  }
-
-  Future<void> _resume() async {
-    final c = _c;
-    if (c == null || _resuming) return;
-    setState(() => _resuming = true);
-    try {
-      await c.resume();
-    } catch (e) {
-      if (mounted) showAppSnack(context, errorText(e), error: true);
-    } finally {
-      if (mounted) setState(() => _resuming = false);
     }
   }
 
@@ -143,10 +130,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         ),
       );
     }
-    final disconnected = widget.asCustomer && !c.archived && !c.connected;
     final session = c.session;
-    final staffNote = !widget.asCustomer && session != null && !session.connected && !c.archived
-        ? 'The customer is disconnected (inactive). They can resume this chat.'
+    final staffNote = !widget.asCustomer && session != null && !session.connected && !c.archived && !c.ended
+        ? 'The customer has left the screen. The chat closes by itself if nobody replies or writes for ${widget.inactivitySeconds ~/ 60 >= 1 ? '${widget.inactivitySeconds ~/ 60} min' : '${widget.inactivitySeconds} s'}.'
         : null;
 
     Widget body = Column(
@@ -157,17 +143,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             text: 'This chat is closed. The conversation is kept in Chat History.',
             color: AppColors.muted,
           ),
-        if (disconnected)
+        if (c.ended && !c.archived)
           _Banner(
-            icon: Icons.wifi_off,
-            text: 'You were disconnected after being inactive. Your chat is still open.',
-            color: AppColors.warning,
-            action: TextButton(
-              onPressed: _resuming ? null : _resume,
-              child: _resuming
-                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Text('Resume chat'),
-            ),
+            icon: Icons.lock_outline,
+            text: widget.asCustomer
+                ? 'This chat has ended. Go back and start a new chat if you still need help.'
+                : 'This chat has ended and was archived.',
+            color: AppColors.muted,
           ),
         if (staffNote != null) _Banner(icon: Icons.wifi_off, text: staffNote, color: AppColors.warning),
         Expanded(
@@ -244,7 +226,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       appBar: AppBar(
         title: Text(widget.title),
         actions: [
-          if (!c.archived)
+          if (!c.archived && !c.ended)
             IconButton(tooltip: 'Close chat', icon: const Icon(Icons.close), onPressed: _close),
         ],
       ),

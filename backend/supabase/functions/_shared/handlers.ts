@@ -352,9 +352,21 @@ export function makeManagersHandler(deps: ManagersDeps) {
         if (e instanceof HttpError && e.status !== 500) throw e;
         throw new HttpError(401, 'UNAUTHENTICATED', 'Please sign in.');
       }
-      if (who.role !== 'admin') throw new HttpError(403, 'FORBIDDEN', 'Only the shop admin can manage managers.');
       const body = await readJson(req);
       const action = String(body.action ?? '');
+
+      // Customer suspension is a module permission (customers.suspend): the database decides, with the caller's own token.
+      if (action === 'suspend_customer' || action === 'reactivate_customer') {
+        if (who.role !== 'admin' && who.role !== 'manager') throw new HttpError(403, 'FORBIDDEN', 'You do not have permission to do this.');
+        const customerId = String(body.customerId ?? '');
+        if (!UUID.test(customerId)) throw new HttpError(400, 'CUSTOMER_INVALID', 'Invalid customer.');
+        const suspend = action === 'suspend_customer';
+        const customer = await deps.db.setCustomerSuspended(token, customerId, suspend, String(body.remarks ?? ''));
+        await deps.db.setBanned(customerId, suspend);   // refresh tokens stop working too (only after the database accepted it)
+        return json({ customer });
+      }
+
+      if (who.role !== 'admin') throw new HttpError(403, 'FORBIDDEN', 'Only the shop admin can manage managers.');
 
       if (action === 'create') {
         const name = String(body.name ?? '').trim();
@@ -372,6 +384,69 @@ export function makeManagersHandler(deps: ManagersDeps) {
           return json({ manager }, 201);
         } catch (e) {
           // Never leave a half-created account behind (a customer sign-in nobody asked for).
+          try { await deps.db.deleteAuthUser(id); } catch { /* best effort */ }
+          throw e;
+        }
+      }
+
+      // Bulk import: validate EVERY row first; create accounts one by one; if any creation fails, undo all of them
+      // (all-or-nothing). `ok: true` is returned only after every account exists with its role.
+      if (action === 'import') {
+        const rows = Array.isArray(body.rows) ? body.rows as Record<string, unknown>[] : [];
+        if (rows.length === 0) throw new HttpError(400, 'IMPORT_INVALID', 'The list has no rows.');
+        if (rows.length > 100) throw new HttpError(400, 'IMPORT_INVALID', 'Import at most 100 managers at a time.');
+        const errors: { row: number; message: string }[] = [];
+        const seen = new Set<string>();
+        const clean = rows.map((r, i) => {
+          const row = i + 2;   // the sheet's header is row 1
+          const name = String(r?.name ?? '').trim();
+          const email = String(r?.email ?? '').trim().toLowerCase();
+          const phone = String(r?.phone ?? '').trim();
+          const password = String(r?.password ?? '');
+          const roleId = String(r?.roleId ?? '');
+          if (name.length < 2 || name.length > 80) errors.push({ row, message: 'Enter the manager\'s name.' });
+          if (!EMAIL.test(email) || email.length > 254) errors.push({ row, message: 'Enter a valid email address.' });
+          else if (seen.has(email)) errors.push({ row, message: 'This email appears more than once in the list.' });
+          seen.add(email);
+          if (password.length < 8 || password.length > 72) errors.push({ row, message: 'Password must be 8 to 72 characters.' });
+          if (!UUID.test(roleId)) errors.push({ row, message: 'Unknown role.' });
+          return { row, name, email, phone, password, roleId };
+        });
+        if (errors.length) return json({ ok: false, errors, created: 0 });
+        const created: string[] = [];
+        try {
+          for (const c of clean) {
+            try {
+              const id = await deps.db.createAuthUser({ email: c.email, password: c.password, name: c.name, phone: c.phone });
+              created.push(id);
+              await deps.db.promote(id, c.roleId, who.id);
+            } catch (e) {
+              const message = e instanceof HttpError ? e.message : 'Could not create this account.';
+              for (const id of created.splice(0)) { try { await deps.db.deleteAuthUser(id); } catch { /* best effort */ } }
+              return json({ ok: false, errors: [{ row: c.row, message }], created: 0 });
+            }
+          }
+        } catch (e) {
+          for (const id of created.splice(0)) { try { await deps.db.deleteAuthUser(id); } catch { /* best effort */ } }
+          throw e;
+        }
+        return json({ ok: true, errors: [], created: created.length }, 201);
+      }
+
+      if (action === 'restore') {
+        const deletedId = String(body.deletedId ?? '');
+        const password = String(body.password ?? '');
+        if (!UUID.test(deletedId)) throw new HttpError(400, 'MANAGER_INVALID', 'Invalid deleted manager.');
+        if (password.length < 8 || password.length > 72) throw new HttpError(400, 'MANAGER_INVALID', 'Password must be 8 to 72 characters.');
+        const old = await deps.db.getDeletedManager(deletedId);
+        const roleId = UUID.test(String(body.roleId ?? '')) ? String(body.roleId) : old.roleId;
+        if (!roleId) throw new HttpError(400, 'MANAGER_INVALID', 'The old role no longer exists. Choose a role for the restored manager.');
+        const id = await deps.db.createAuthUser({ email: old.email, password, name: old.name, phone: old.phone });
+        try {
+          const manager = await deps.db.promote(id, roleId, who.id);
+          await deps.db.markRestored(deletedId, id, who.id, String(body.remarks ?? ''));
+          return json({ manager }, 201);
+        } catch (e) {
           try { await deps.db.deleteAuthUser(id); } catch { /* best effort */ }
           throw e;
         }

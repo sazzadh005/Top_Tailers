@@ -5,6 +5,8 @@ import 'package:provider/provider.dart';
 
 import '../../core/format.dart';
 import '../../core/theme.dart';
+import '../../models/support.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/chat_provider.dart';
 import '../../providers/load_state.dart';
 import '../../widgets/common.dart';
@@ -17,6 +19,8 @@ class StaffChatsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final canHistory = context.select<AuthProvider, bool>((a) => a.user?.can(Perm.chatHistory) ?? false);
+    if (!canHistory) return const _ActiveChats();
     return const DefaultTabController(
       length: 2,
       child: Column(

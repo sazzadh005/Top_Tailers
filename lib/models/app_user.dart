@@ -21,6 +21,8 @@ class AppUser {
     this.measurements = BodyMeasurements.empty,
     this.permissions = const <String>{},
     this.managerRole,
+    this.suspended = false,
+    this.suspendedReason,
   });
 
   final String id;
@@ -41,6 +43,10 @@ class AppUser {
 
   /// Name of the manager's role (null for customers and the admin).
   final String? managerRole;
+
+  /// Customer accounts the shop suspended (admin list only; remark is staff-internal).
+  final bool suspended;
+  final String? suspendedReason;
 
   bool get isAdmin => role == UserRole.admin;
   bool get isManager => role == UserRole.manager;
@@ -69,6 +75,8 @@ class AppUser {
     String? profileImagePublicId,
     bool clearProfileImage = false,
     BodyMeasurements? measurements,
+    bool? suspended,
+    String? suspendedReason,
   }) {
     return AppUser(
       id: id,
@@ -85,6 +93,8 @@ class AppUser {
       measurements: measurements ?? this.measurements,
       permissions: permissions,
       managerRole: managerRole,
+      suspended: suspended ?? this.suspended,
+      suspendedReason: suspended == false ? null : (suspendedReason ?? this.suspendedReason),
     );
   }
 }

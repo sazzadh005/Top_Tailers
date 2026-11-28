@@ -26,3 +26,16 @@ shell, complaint flow, staff queue, SLA settings, live chat. Executed here: SQL 
 (RBAC, complaints+SLA, no-manager, chat), `concurrency.sh`, Edge tests (50 passing). NOT executed here: any Dart
 code (no Flutter SDK) incl. `test/support_features_test.dart`, the pglite `.mjs` suites, `payments_e2e.test.ts`
 (needs `@electric-sql/pglite`). Run `flutter pub get && flutter analyze && flutter test` first.
+
+## 2026-11-27 - Access control, chat lifecycle, complaint flow, import/export (migrations 16-19)
+Executed here (Postgres 16 scratch DB, real migrations 1-19):
+* `backend/tests/pg/run.sh`: 10_rbac, 20_complaints, 21_complaints_no_manager, 22_rbac_modules, 23_complaint_flow,
+  24_import_export, 30_chat, 31_chat_report - all PASS.
+* `concurrency.sh`: complaint ticket numbers, chat close race, inactivity race (12 concurrent sweeps + close) - PASS.
+* `tests/edge/chat.test.ts` (tsx): 19/19 pass (restore, rollback, customer suspension, upload formats, manager import).
+NOT executed: Dart/Flutter code (no SDK here: nothing compiled, the new screens and `test/*.dart` never ran);
+pglite payment tests; anything against a real Supabase, AamarPay, SSLCommerz or Cloudinary project.
+Unverified root causes: payment misredirect, Create Manager failure and "Unknown Upload Type" could not be reproduced
+locally; they point to stale/misconfigured deployments. Guards and clearer errors were added; redeploy and check logs.
+Known limits: CSV export = clipboard/data-URI (no file-save plugin); import = pasted CSV; chat export has metadata only;
+manager restore creates a new sign-in; manager import rolls back by compensation, not one DB transaction.

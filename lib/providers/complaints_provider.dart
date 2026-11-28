@@ -61,6 +61,7 @@ class ComplaintsProvider extends ChangeNotifier {
     required String description,
     required DateTime incidentAt,
     String? orderId,
+    String? customerId,
     List<ComplaintUpload> attachments = const [],
   }) async {
     final c = await repo.submitComplaint(
@@ -70,10 +71,13 @@ class ComplaintsProvider extends ChangeNotifier {
       description: description,
       incidentAt: incidentAt,
       orderId: orderId,
+      customerId: customerId,
       attachments: attachments,
     );
-    _mine = [c, ..._mine];
-    notifyListeners();
+    if (customerId == null) {
+      _mine = [c, ..._mine];
+      notifyListeners();
+    }
     return c;
   }
 

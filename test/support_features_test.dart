@@ -13,6 +13,7 @@ class _FakeSupport implements SupportRepository {
   bool archived = false;
   bool disconnectCalled = false;
   int heartbeats = 0;
+  int officerHeartbeats = 0;
   bool activeOnServer = true;
   final StreamController<void> pings = StreamController<void>.broadcast();
 
@@ -38,6 +39,9 @@ class _FakeSupport implements SupportRepository {
 
   @override
   Future<void> chatHeartbeat(String sessionId) async => heartbeats++;
+
+  @override
+  Future<void> chatOfficerHeartbeat(String sessionId) async => officerHeartbeats++;
 
   @override
   Future<void> chatDisconnect(String sessionId) async => disconnectCalled = true;
@@ -184,44 +188,49 @@ void main() {
       c.dispose();
     });
 
-    test('customer is disconnected after the inactivity window and can resume', () async {
+    test('the client never ends or disconnects a chat on its own timer (the server decides)', () async {
       final repo = _FakeSupport();
       final c = ChatRoomController(
         repo,
         sessionId: 's1',
         asCustomer: true,
-        inactivity: const Duration(milliseconds: 80),
+        inactivity: const Duration(milliseconds: 40),
         pollInterval: const Duration(hours: 1),
       );
       await c.start();
-      expect(c.connected, isTrue);
-      await Future<void>.delayed(const Duration(milliseconds: 200));
-      expect(repo.disconnectCalled, isTrue);
-      expect(c.connected, isFalse);
-      expect(c.canWrite, isFalse);
-      await c.resume();
-      expect(c.connected, isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      expect(repo.disconnectCalled, isFalse);
+      expect(c.ended, isFalse);
       expect(c.canWrite, isTrue);
       c.dispose();
     });
 
-    test('activity keeps the customer connected', () async {
+    test('when the server has closed the chat the customer sees it ended and cannot write', () async {
       final repo = _FakeSupport();
-      final c = ChatRoomController(
-        repo,
-        sessionId: 's1',
-        asCustomer: true,
-        inactivity: const Duration(milliseconds: 150),
-        pollInterval: const Duration(hours: 1),
-      );
+      final c = ChatRoomController(repo, sessionId: 's1', asCustomer: true, pollInterval: const Duration(milliseconds: 30));
       await c.start();
-      for (var i = 0; i < 4; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 80));
-        c.noteActivity();
-      }
-      expect(repo.disconnectCalled, isFalse);
-      expect(c.connected, isTrue);
+      expect(c.canWrite, isTrue);
+      repo.activeOnServer = false;   // closed server-side (both sides idle, or an officer closed it)
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      expect(c.ended, isTrue);
+      expect(c.canWrite, isFalse);
+      expect(await c.send('too late'), isFalse);
       c.dispose();
+    });
+
+    test('customer activity pings the customer heartbeat, officer activity the officer heartbeat', () async {
+      final repo = _FakeSupport();
+      final cust = ChatRoomController(repo, sessionId: 's1', asCustomer: true, pollInterval: const Duration(hours: 1));
+      await cust.start();
+      cust.noteActivity();
+      expect(repo.heartbeats, 1);
+      expect(repo.officerHeartbeats, 0);
+      cust.dispose();
+      final officer = ChatRoomController(repo, sessionId: 's1', asCustomer: false, pollInterval: const Duration(hours: 1));
+      await officer.start();
+      officer.noteActivity();
+      expect(repo.officerHeartbeats, 1);
+      officer.dispose();
     });
 
     test('send appends the message; close archives and becomes read-only', () async {
@@ -237,20 +246,5 @@ void main() {
       c.dispose();
     });
 
-    test('staff never get an inactivity timer', () async {
-      final repo = _FakeSupport();
-      final c = ChatRoomController(
-        repo,
-        sessionId: 's1',
-        asCustomer: false,
-        inactivity: const Duration(milliseconds: 50),
-        pollInterval: const Duration(hours: 1),
-      );
-      await c.start();
-      await Future<void>.delayed(const Duration(milliseconds: 150));
-      expect(repo.disconnectCalled, isFalse);
-      expect(c.canWrite, isTrue);
-      c.dispose();
-    });
   });
 }

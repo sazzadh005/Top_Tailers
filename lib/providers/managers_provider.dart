@@ -107,8 +107,14 @@ class ManagersProvider extends ChangeNotifier {
 
   Future<void> resetPassword(String id, String password) => _r.resetManagerPassword(id, password);
 
-  Future<void> delete(String id) async {
-    await _r.deleteManager(id);
+  Future<void> restoreDeleted(String deletedId, {required String password, String? roleId, String remarks = ''}) async {
+    final m = await _r.restoreManager(deletedId, password: password, roleId: roleId, remarks: remarks);
+    _replace(m);
+    await Future.wait([loadDeleted(), _reloadRoles()]);
+  }
+
+  Future<void> delete(String id, {String remarks = ''}) async {
+    await _r.deleteManager(id, remarks: remarks);
     _managers = [for (final m in _managers) if (m.id != id) m];
     notifyListeners();
     await _reloadRoles();

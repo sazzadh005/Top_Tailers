@@ -11,6 +11,7 @@ const S1 = '11111111-1111-4111-8111-111111111111';
 const S2 = '22222222-2222-4222-8222-222222222222';
 const U1 = '33333333-3333-4333-8333-333333333333';
 const U2 = '44444444-4444-4444-8444-444444444444';
+const U3 = '55555555-5555-4555-8555-555555555555';
 
 // ---------------------------------------------------------------- crypto
 test('encrypt/decrypt round-trips and the ciphertext hides the text', async () => {
@@ -165,6 +166,7 @@ test('any signed-in role may get a complaint upload ticket; the server picks the
     assert.match(t.publicId, /^toptailers\/complaints\/[0-9a-f-]+$/);
     assert.deepEqual(db.tickets, [t.publicId]);
     assert.equal(t.overwrite, false);
+    assert.equal(t.allowedFormats, 'jpg,jpeg,png,webp', 'only JPEG/JPG/PNG/WebP may be uploaded');
   }
 });
 test('product uploads stay admin-only; managers and customers cannot upload product images', async () => {
@@ -179,7 +181,7 @@ test('product uploads stay admin-only; managers and customers cannot upload prod
 // ---------------------------------------------------------------- admin-managers
 function fakeManagers(role: 'customer' | 'manager' | 'admin' = 'admin') {
   const log: string[] = [];
-  let failPromote = false;
+  let failPromote = false; let roleLost = false; let denySuspend = false;
   const db: ManagersDb = {
     whoAmI: async (t) => { if (t === 'bad') throw new Error('boom'); return { id: U1, role }; },
     createAuthUser: async (u) => { log.push(`create:${u.email}:${u.name}`); if (u.email === 'taken@x.com') throw new HttpError(409, 'EMAIL_TAKEN', 'That email is already registered.'); return U2; },
@@ -189,8 +191,18 @@ function fakeManagers(role: 'customer' | 'manager' | 'admin' = 'admin') {
     setBlocked: async (_t, id, b) => { log.push(`blocked:${id}:${b}`); return { id, blocked: b }; },
     setBanned: async (id, b) => { log.push(`banned:${id}:${b}`); },
     setPassword: async (id) => { log.push(`password:${id}`); },
+    getDeletedManager: async (id) => {
+      if (id === S2) throw new HttpError(409, 'MANAGER_ALREADY_RESTORED', 'This manager has already been restored.');
+      return { id, name: 'Old Mgr', email: 'old@shop.com', phone: '', roleName: 'Chat Support', roleId: roleLost ? null : S1 };
+    },
+    markRestored: async (d, n) => { log.push(`restored:${d}:${n}`); },
+    setCustomerSuspended: async (_t, id, s, r) => {
+      if (denySuspend) throw new HttpError(403, 'FORBIDDEN', 'You do not have permission to do this.');
+      if (s && r.trim().length < 3) throw new HttpError(400, 'REMARK_REQUIRED', 'Enter a remark.');
+      log.push(`suspend:${id}:${s}`); return { id, suspended: s };
+    },
   };
-  return { db, log, failPromote: () => { failPromote = true; } };
+  return { db, log, failPromote: () => { failPromote = true; }, loseRole: () => { roleLost = true; }, denySuspend: () => { denySuspend = true; } };
 }
 const mgr = { name: 'Karim', email: 'Karim@Shop.com', phone: '01712345678', password: 'longenough1', roleId: S1 };
 
@@ -242,4 +254,67 @@ test('block / unblock also ban the sign-in; reset password; targets must be mana
   assert.equal((await post(h, 't', { action: 'reset_password', managerId: S2, password: 'brandnewpass1' })).status, 404);
   assert.equal((await post(h, 't', { action: 'block', managerId: 'nope' })).status, 400);
   assert.equal((await post(h, 't', { action: 'explode', managerId: U2 })).status, 400);
+});
+
+test('restore creates a NEW sign-in for the archived manager, re-assigns the role and marks it restored; admin only', async () => {
+  const f = fakeManagers();
+  const h = makeManagersHandler({ db: f.db });
+  const r = await post(h, 't', { action: 'restore', deletedId: U3, password: 'longenough1', remarks: 'Rehired' });
+  assert.equal(r.status, 201);
+  assert.deepEqual(f.log, ['create:old@shop.com:Old Mgr', `promote:${U2}:${S1}:${U1}`, `restored:${U3}:${U2}`]);
+  assert.equal((await post(h, 't', { action: 'restore', deletedId: U3, password: 'short' })).status, 400);
+  assert.equal((await post(h, 't', { action: 'restore', deletedId: 'nope', password: 'longenough1' })).status, 400);
+  assert.equal((await post(h, 't', { action: 'restore', deletedId: S2, password: 'longenough1' })).status, 409);
+  const g = fakeManagers(); g.loseRole();
+  assert.equal((await post(makeManagersHandler({ db: g.db }), 't', { action: 'restore', deletedId: U3, password: 'longenough1' })).status, 400);
+  const c = fakeManagers('manager');
+  assert.equal((await post(makeManagersHandler({ db: c.db }), 't', { action: 'restore', deletedId: U3, password: 'longenough1' })).status, 403);
+  assert.deepEqual(c.log, []);
+});
+
+test('restore rolls the new sign-in back when the role cannot be assigned', async () => {
+  const f = fakeManagers(); f.failPromote();
+  assert.equal((await post(makeManagersHandler({ db: f.db }), 't', { action: 'restore', deletedId: U3, password: 'longenough1' })).status, 400);
+  assert.ok(f.log.includes(`delete:${U2}`) && !f.log.some((l) => l.startsWith('restored:')));
+});
+
+test('customer suspension: database decides permission, ban only after it accepted, customers refused', async () => {
+  const f = fakeManagers('manager');
+  const h = makeManagersHandler({ db: f.db });
+  assert.equal((await post(h, 't', { action: 'suspend_customer', customerId: S2, remarks: 'abuse' })).status, 200);
+  assert.equal((await post(h, 't', { action: 'reactivate_customer', customerId: S2 })).status, 200);
+  assert.deepEqual(f.log, [`suspend:${S2}:true`, `banned:${S2}:true`, `suspend:${S2}:false`, `banned:${S2}:false`]);
+  assert.equal((await post(h, 't', { action: 'suspend_customer', customerId: S2, remarks: '' })).status, 400);
+  assert.equal((await post(h, 't', { action: 'suspend_customer', customerId: 'nope', remarks: 'abuse' })).status, 400);
+  const d = fakeManagers('manager'); d.denySuspend();
+  assert.equal((await post(makeManagersHandler({ db: d.db }), 't', { action: 'suspend_customer', customerId: S2, remarks: 'abuse' })).status, 403);
+  assert.deepEqual(d.log, [], 'no ban when the database refused');
+  const c = fakeManagers('customer');
+  assert.equal((await post(makeManagersHandler({ db: c.db }), 't', { action: 'suspend_customer', customerId: S2, remarks: 'abuse' })).status, 403);
+  assert.deepEqual(c.log, []);
+});
+
+test('manager import: validates every row first, then creates all or none', async () => {
+  const f = fakeManagers();
+  const h = makeManagersHandler({ db: f.db });
+  const good = (n: string) => ({ name: 'Mgr ' + n, email: `${n}@shop.com`, phone: '01712345678', password: 'longenough1', roleId: S1 });
+  // bad rows: nothing is created, every problem is reported with its sheet row number
+  const bad = await (await post(h, 't', { action: 'import', rows: [good('a'), { ...good('b'), email: 'nope' }, good('a'), { ...good('c'), roleId: 'x' }] })).json();
+  assert.equal(bad.ok, false);
+  assert.deepEqual(bad.errors.map((e: { row: number }) => e.row), [3, 4, 5]);
+  assert.deepEqual(f.log, []);
+  // all good: created with roles
+  const ok = await post(h, 't', { action: 'import', rows: [good('a'), good('b')] });
+  assert.equal(ok.status, 201);
+  assert.equal((await ok.json()).created, 2);
+  assert.equal(f.log.filter((l) => l.startsWith('create:')).length, 2);
+  // a failure on row 2 undoes row 1
+  const g = fakeManagers(); g.failPromote();
+  const r = await (await post(makeManagersHandler({ db: g.db }), 't', { action: 'import', rows: [good('x'), good('y')] })).json();
+  assert.equal(r.ok, false);
+  assert.ok(g.log.some((l) => l.startsWith('delete:')), 'created account rolled back');
+  assert.equal((await post(h, 't', { action: 'import', rows: [] })).status, 400);
+  assert.equal((await post(h, 't', { action: 'import', rows: Array(101).fill(good('z')) })).status, 400);
+  const c = fakeManagers('manager');
+  assert.equal((await post(makeManagersHandler({ db: c.db }), 't', { action: 'import', rows: [good('a')] })).status, 403);
 });

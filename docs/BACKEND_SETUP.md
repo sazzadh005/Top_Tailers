@@ -149,6 +149,19 @@ From `backend/`: `npx supabase@latest start`, then `npx supabase@latest db reset
   project manages publications manually, add them. The app also polls every 6 s as a fallback.
 * Complaint images use the `complaint` scope of `cloudinary-sign` (folder `toptailers/complaints/`).
 
+## 10c. Access control, chat lifecycle, complaints, import/export (migrations 16-19)
+* Apply `20261126000016` .. `19` after 12-15, then **redeploy all functions** in section 6 (`payments-initiate`,
+  `payments-callback`, `cloudinary-sign`, `chat`, `admin-managers`). An old deployment is the most likely cause of
+  "Unknown Upload Type", a failing Create Manager and a wrong payment redirect: check the function logs first.
+* New permissions: orders/customers/discounts/products/inbox modules, `customers.suspend`, `complaints.create`,
+  `chat.history`, `reports.export`, `products.import`. New system role: Customer Service Agent. Admin holds all.
+* Suspend/restore managers and customers require a remark; every action is written to `account_actions`.
+* Chat: a session closes only when customer AND officer are both inactive for `chat_inactivity_seconds`
+  (30-3600, Service -> Chat reports). Customers get no chat history; admins use Service -> Chat reports.
+* Customers see a closed complaint for 15 days after closing (in `sla_settings.timezone`).
+* Service -> Import / Export: CSV export of orders/customers/complaints (max 5000 rows, truncation is announced);
+  bulk product update and manager import validate every row and apply nothing if one row fails.
+
 ## 11. Tests
 ```bash
 cd backend && npm install

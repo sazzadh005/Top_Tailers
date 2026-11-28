@@ -66,9 +66,27 @@ class _ManagersTabState extends State<ManagersTab> {
           confirmLabel: 'Block',
           destructive: true,
         );
-        if (ok) await _run(() => p.setBlocked(m.id, true, reason: 'Blocked by admin'), 'Manager blocked');
+        if (!ok || !mounted) return;
+        final why = await promptText(
+          context,
+          title: 'Remark for suspending ${m.name}',
+          hint: 'Internal remark (never shown to the manager)',
+          confirmLabel: 'Suspend',
+          maxLength: 300,
+        );
+        if (why == null || !mounted) return;
+        await _run(() => p.setBlocked(m.id, true, reason: why), 'Manager suspended');
       case 'unblock':
-        await _run(() => p.setBlocked(m.id, false), 'Manager unblocked');
+        final note = await promptText(
+          context,
+          title: 'Reactivate ${m.name}',
+          hint: 'Internal remark (optional reason for reactivation)',
+          confirmLabel: 'Reactivate',
+          minLength: 0,
+          maxLength: 300,
+        );
+        if (note == null || !mounted) return;
+        await _run(() => p.setBlocked(m.id, false, reason: note), 'Manager reactivated');
       case 'password':
         await _resetPassword(m);
       case 'delete':
@@ -79,7 +97,16 @@ class _ManagersTabState extends State<ManagersTab> {
           confirmLabel: 'Delete',
           destructive: true,
         );
-        if (ok) await _run(() => p.delete(m.id), 'Manager deleted');
+        if (!ok || !mounted) return;
+        final why = await promptText(
+          context,
+          title: 'Remark for deleting ${m.name}',
+          hint: 'Internal remark kept with the archive',
+          confirmLabel: 'Delete',
+          maxLength: 300,
+        );
+        if (why == null || !mounted) return;
+        await _run(() => p.delete(m.id, remarks: why), 'Manager deleted');
     }
   }
 

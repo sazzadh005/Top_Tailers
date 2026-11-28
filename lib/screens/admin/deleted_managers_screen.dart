@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/app_exception.dart';
 import '../../core/format.dart';
 import '../../core/theme.dart';
 import '../../models/support.dart';
 import '../../providers/load_state.dart';
 import '../../providers/managers_provider.dart';
 import '../../widgets/common.dart';
+import '../support/support_widgets.dart';
 
 /// Archive of managers the admin deleted. Same design as the deleted
 /// customers list, and kept strictly separate from it.
@@ -67,6 +69,26 @@ class _DeletedManagerCard extends StatelessWidget {
 
   final DeletedManager manager;
 
+  /// Creates a NEW sign-in (same email and role) with a password the admin chooses. The old records stay archived.
+  Future<void> _restore(BuildContext context) async {
+    final p = context.read<ManagersProvider>();
+    final pw = await promptText(
+      context,
+      title: 'Restore ${manager.name}',
+      hint: 'New password (8 to 72 characters)',
+      confirmLabel: 'Restore',
+      minLength: 8,
+      maxLength: 72,
+    );
+    if (pw == null || !context.mounted) return;
+    try {
+      await p.restoreDeleted(manager.id, password: pw, remarks: 'Restored by admin');
+      if (context.mounted) showAppSnack(context, 'Manager restored');
+    } catch (e) {
+      if (context.mounted) showAppSnack(context, errorText(e), error: true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final m = manager;
@@ -100,6 +122,21 @@ class _DeletedManagerCard extends StatelessWidget {
           InfoRow(icon: Icons.badge_outlined, label: 'Manager ID', value: m.originalUserId),
           if (m.permissions.isNotEmpty)
             InfoRow(icon: Icons.verified_user_outlined, label: 'Permissions', value: m.permissions.join(', ')),
+          if (m.remarks.isNotEmpty) InfoRow(icon: Icons.notes_outlined, label: 'Remarks', value: m.remarks),
+          if (m.restoredAt != null)
+            InfoRow(icon: Icons.restore_outlined, label: 'Restored', value: formatDateTime(m.restoredAt!))
+          else
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: OutlinedButton.icon(
+                  onPressed: () => _restore(context),
+                  icon: const Icon(Icons.restore_outlined),
+                  label: const Text('Restore manager'),
+                ),
+              ),
+            ),
         ],
       ),
     );

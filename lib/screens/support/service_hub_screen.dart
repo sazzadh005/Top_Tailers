@@ -5,6 +5,8 @@ import '../../models/app_user.dart';
 import '../../models/support.dart';
 import '../../providers/auth_provider.dart';
 import '../../widgets/common.dart';
+import 'chat_report_screen.dart';
+import 'import_export_screen.dart';
 import 'staff_chats_screen.dart';
 import 'staff_complaints_screen.dart';
 
@@ -20,6 +22,8 @@ class ServiceHubScreen extends StatelessWidget {
     final tabs = <(String, Widget)>[
       if (user != null && user.can(Perm.complaintsView)) ('Complaints', const StaffComplaintsScreen()),
       if (user != null && user.can(Perm.chatSupport)) ('Live chat', const StaffChatsScreen()),
+      if (user != null && user.isAdmin) ('Chat reports', const ChatReportScreen()),
+      if (user != null && (user.can('reports.export') || user.can('products.import'))) ('Import / Export', const ImportExportScreen()),
     ];
     if (tabs.isEmpty) {
       return const EmptyState(

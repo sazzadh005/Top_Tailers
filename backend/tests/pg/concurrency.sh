@@ -44,3 +44,23 @@ am=$($P -d $db -At -c "select count(*) from public.chat_messages where session_i
 as=$($P -d $db -At -c "select count(*) from public.chat_sessions where id = '$sid'")
 echo "chat close race: history_sessions=$hs history_messages=$hm active_messages=$am active_sessions=$as"
 [ "$hs" = 1 ] && [ "$hm" = 5 ] && [ "$am" = 0 ] && [ "$as" = 0 ] && echo "PASS  chat close race" || { echo "FAIL  chat close race"; exit 1; }
+
+# ---- chat: inactivity sweeps run by 12 callers at once (plus a customer close) archive the chat exactly once ----
+$P -d $db -At -c "
+do \$\$ declare s uuid; begin
+  perform t.reset(); perform t.as_user(t.person('conc2')); s := (public.chat_start() ->> 'id')::uuid; perform t.reset();
+  for i in 1..4 loop
+    perform public.chat_store_message(gen_random_uuid(), s, t.person('conc2'), 'customer', 'ciphertext-for-sweep-test-'||i, 1);
+  end loop;
+  update public.chat_sessions set last_customer_activity_at = now() - interval '400 seconds',
+         last_officer_activity_at = now() - interval '400 seconds' where id = s;
+  create table t.chat_sid2 as select s as id;
+end \$\$" >/dev/null
+sid2=$($P -d $db -At -c "select id from t.chat_sid2")
+( for i in $(seq 1 12); do $P -d $db -c "select public.chat_mark_inactive()" >/dev/null & done; \
+  $P -d $db -c "begin; select t.as_user(t.person('conc2')); select public.chat_close('$sid2'); commit;" >/dev/null & wait )
+hs=$($P -d $db -At -c "select count(*) from public.chat_history_sessions where id = '$sid2'")
+hm=$($P -d $db -At -c "select count(*) from public.chat_history_messages where session_id = '$sid2'")
+as=$($P -d $db -At -c "select count(*) from public.chat_sessions where id = '$sid2'")
+echo "inactivity race: history_sessions=$hs history_messages=$hm active_sessions=$as"
+[ "$hs" = 1 ] && [ "$hm" = 4 ] && [ "$as" = 0 ] && echo "PASS  inactivity race" || { echo "FAIL  inactivity race"; exit 1; }

@@ -36,8 +36,11 @@ class ChatRoomController extends ChangeNotifier {
   /// Closed + archived: read-only.
   bool archived;
 
-  /// Customer link state. False after the 180 s inactivity rule disconnects them.
+  /// Customer link state (false while they have left the screen). The SERVER decides when a chat ends.
   bool connected;
+
+  /// The server closed the chat (inactivity on both sides, or the other party closed it).
+  bool ended = false;
 
   final List<ChatMessage> _messages = [];
   bool loading = true;
@@ -46,7 +49,6 @@ class ChatRoomController extends ChangeNotifier {
   String? sendError;
   ChatSession? session;
 
-  Timer? _idleTimer;
   Timer? _poll;
   StreamSubscription<void>? _pings;
   DateTime? _lastHeartbeat;
@@ -55,10 +57,7 @@ class ChatRoomController extends ChangeNotifier {
   int _tick = 0;
 
   List<ChatMessage> get messages => List.unmodifiable(_messages);
-  bool get canWrite => !archived && (!asCustomer || connected);
-
-  /// Seconds left before the customer is disconnected (for an optional countdown).
-  DateTime? idleDeadline;
+  bool get canWrite => !archived && !ended;
 
   Future<void> start() async {
     _pings?.cancel();
@@ -67,7 +66,6 @@ class ChatRoomController extends ChangeNotifier {
     if (archived || _disposed) return;
     _pings = _repo.chatPings(sessionId).listen((_) => _refresh(), onError: (_) {});
     _poll = Timer.periodic(pollInterval, (_) => _onPoll());
-    if (asCustomer && connected) _armIdle();
   }
 
   void _safeNotify() {
@@ -133,19 +131,13 @@ class ChatRoomController extends ChangeNotifier {
       final s = await _repo.myActiveChat();
       if (_disposed) return;
       if (s == null || s.id != sessionId) {
-        // Closed by an officer: one last read picks up the archived copy.
-        await _refresh();
-        if (!archived) archived = true;
+        // The server closed it (officer, or both sides idle). Customers have no chat history to re-read.
+        ended = true;
         _stopTimers();
         _safeNotify();
         return;
       }
       session = s;
-      if (!s.connected && connected) {
-        connected = false;
-        _idleTimer?.cancel();
-        idleDeadline = null;
-      }
       _safeNotify();
     } catch (_) {
       // transient network error; the next tick retries
@@ -167,61 +159,31 @@ class ChatRoomController extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------- customer activity
-  /// Call on genuine interaction (typing, tapping, scrolling, sending).
+  /// Call on genuine interaction (typing, tapping, scrolling, sending). Customers and officers both report it;
+  /// the server closes the chat only when NEITHER has interacted for the configured time.
   void noteActivity() {
-    if (!asCustomer || !connected || archived) return;
-    _armIdle();
+    if (archived || ended) return;
     final now = DateTime.now();
     final last = _lastHeartbeat;
-    if (last == null || now.difference(last) >= heartbeatEvery) {
-      _lastHeartbeat = now;
-      _repo.chatHeartbeat(sessionId).catchError((Object e) {
-        // The server is the source of truth: if it already disconnected us, mirror that.
-        if (!_disposed && e is AppException && e.message.toLowerCase().contains('disconnected')) {
-          _markDisconnected();
-        }
-      });
-    }
+    if (last != null && now.difference(last) < heartbeatEvery) return;
+    _lastHeartbeat = now;
+    final call = asCustomer ? _repo.chatHeartbeat(sessionId) : _repo.chatOfficerHeartbeat(sessionId);
+    call.catchError((Object e) {
+      // The server is the source of truth: if the chat has ended, mirror that.
+      if (!_disposed && e is AppException && e.message.toLowerCase().contains('ended')) {
+        ended = true;
+        _stopTimers();
+        _safeNotify();
+      }
+    });
   }
 
-  void _armIdle() {
-    _idleTimer?.cancel();
-    idleDeadline = DateTime.now().add(inactivity);
-    _idleTimer = Timer(inactivity, _onIdle);
-  }
-
-  Future<void> _onIdle() async {
-    if (_disposed || !connected || archived) return;
+  /// Called when the customer leaves the screen (the chat itself stays open until the server closes it).
+  Future<void> leave() async {
+    if (!asCustomer || archived || ended) return;
     try {
       await _repo.chatDisconnect(sessionId);
-    } catch (_) {
-      // Even if the call fails, the server disconnects on its own schedule.
-    }
-    _markDisconnected();
-  }
-
-  void _markDisconnected() {
-    if (_disposed) return;
-    connected = false;
-    idleDeadline = null;
-    _idleTimer?.cancel();
-    _safeNotify();
-  }
-
-  /// Resumes the SAME active chat after an inactivity disconnect.
-  Future<void> resume() async {
-    final s = await _repo.startChat();
-    if (_disposed) return;
-    if (s.id != sessionId) {
-      // The previous chat was closed meanwhile; the screen starts a fresh one.
-      throw AppException('That chat was closed. Start a new chat.');
-    }
-    session = s;
-    connected = true;
-    _lastHeartbeat = DateTime.now();
-    _armIdle();
-    await _refresh();
-    _safeNotify();
+    } catch (_) {}
   }
 
   // ---------------------------------------------------------------- send / close
@@ -237,14 +199,14 @@ class ChatRoomController extends ChangeNotifier {
         _messages.add(m);
         _messages.sort((a, b) => a.createdAt.compareTo(b.createdAt));
       }
-      if (asCustomer) {
-        _lastHeartbeat = DateTime.now();
-        _armIdle();
-      }
+      _lastHeartbeat = DateTime.now();
       return true;
     } catch (e) {
       sendError = errorText(e);
-      if (asCustomer && sendError!.toLowerCase().contains('disconnected')) _markDisconnected();
+      if (sendError!.toLowerCase().contains('has ended')) {
+        ended = true;
+        _stopTimers();
+      }
       return false;
     } finally {
       sending = false;
@@ -259,18 +221,15 @@ class ChatRoomController extends ChangeNotifier {
     archived = true;
     connected = false;
     _stopTimers();
-    await _refresh();
+    if (!asCustomer) await _refresh();   // staff can still read the archived copy; customers have no history
     _safeNotify();
   }
 
   void _stopTimers() {
-    _idleTimer?.cancel();
     _poll?.cancel();
     _pings?.cancel();
-    _idleTimer = null;
     _poll = null;
     _pings = null;
-    idleDeadline = null;
   }
 
   @override

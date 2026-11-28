@@ -10,6 +10,7 @@ import '../../providers/load_state.dart';
 import '../../widgets/common.dart';
 import '../../widgets/ui.dart';
 import 'complaint_detail_screen.dart';
+import 'complaint_form_screen.dart';
 import 'sla_settings_screen.dart';
 import 'support_widgets.dart';
 
@@ -114,6 +115,23 @@ class _StaffComplaintsScreenState extends State<StaffComplaintsScreen> {
             ],
           ),
         ),
+        if (context.select<AuthProvider, bool>((a) => a.user?.can(Perm.complaintsCreate) ?? false))
+          Align(
+            alignment: Alignment.centerRight,
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: wide ? 20 : 8),
+              child: TextButton.icon(
+                onPressed: () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute<bool>(builder: (_) => const ComplaintFormScreen(onBehalf: true)),
+                  );
+                  if (mounted) _reload();
+                },
+                icon: const Icon(Icons.add_comment_outlined, size: 18),
+                label: const Text('New complaint for a customer'),
+              ),
+            ),
+          ),
         if (isAdmin)
           Align(
             alignment: Alignment.centerRight,
@@ -165,7 +183,11 @@ class _QueueCard extends StatelessWidget {
               Text(c.subject),
               const SizedBox(height: 4),
               Text('${c.customerName ?? '-'}  |  ${c.category} - ${c.subcategory}', style: muted),
-              Text('Raised ${formatDateTime(c.createdAt)}', style: muted),
+              Text(
+                  'Raised ${formatDateTime(c.createdAt)}'
+                  '${c.createdByRole != null && c.createdByRole != 'customer' ? ' by ${c.createdByName ?? 'staff'}' : ''}'
+                  '${c.assignedOfficerName == null ? '' : '  |  Officer: ${c.assignedOfficerName}'}',
+                  style: muted),
               if (c.slaDueAt != null && !c.isFinished)
                 Padding(
                   padding: const EdgeInsets.only(top: 4),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/app_services.dart';
 import '../../core/app_exception.dart';
@@ -164,15 +165,27 @@ class AttachmentGrid extends StatelessWidget {
             onTap: () => showDialog<void>(
               context: context,
               builder: (_) => Dialog(
-                child: InteractiveViewer(
-                  child: AppImage(
-                    source: a.url,
-                    fit: BoxFit.contain,
-                    fallback: const Padding(
-                      padding: EdgeInsets.all(32),
-                      child: Text('This image could not be loaded.'),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: InteractiveViewer(
+                        child: AppImage(
+                          source: a.url,
+                          fit: BoxFit.contain,
+                          fallback: const Padding(
+                            padding: EdgeInsets.all(32),
+                            child: Text('This image could not be loaded.'),
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
+                    TextButton.icon(
+                      onPressed: () => launchUrl(Uri.parse(a.url), mode: LaunchMode.externalApplication),
+                      icon: const Icon(Icons.download_outlined),
+                      label: const Text('Open / download original'),
+                    ),
+                  ],
                 ),
               ),
             ),

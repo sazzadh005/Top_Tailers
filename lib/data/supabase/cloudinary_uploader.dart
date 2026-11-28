@@ -49,6 +49,11 @@ class CloudinaryUploader implements ImageUploader {
     if (bytes.length > maxBytes) {
       throw AppException('Image is too large. Please choose one under 5 MB.');
     }
+    // Check the real content (not the file name): JPG, PNG and WebP only. Anything else (HEIC, GIF, PDF, a renamed
+    // file) is refused here with a clear message instead of failing later at the upload service.
+    if (detectImageFormat(bytes) == null) {
+      throw AppException('Only JPG, PNG or WebP images can be uploaded. Please choose a different photo.');
+    }
     try {
       final res = await ticketFuture;
       final t = res.data;
@@ -79,7 +84,27 @@ class CloudinaryUploader implements ImageUploader {
       }
       return UploadedImage(url: body['secure_url'] as String, publicId: body['public_id'] as String);
     } catch (e) {
-      throw appExceptionFrom(e);
+      final err = appExceptionFrom(e);
+      // "Unknown upload type" comes from a cloudinary-sign function that was deployed before this upload type existed.
+      if (err.message.toLowerCase().contains('unknown upload type')) {
+        throw AppException(
+            'The upload service on the server is out of date. Please tell the shop admin to redeploy the cloudinary-sign function.');
+      }
+      throw err;
     }
   }
+}
+
+/// Recognises JPEG, PNG and WebP from the file's first bytes. Returns null for anything else.
+String? detectImageFormat(List<int> b) {
+  if (b.length >= 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF) return 'jpeg';
+  if (b.length >= 8 && b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47 && b[4] == 0x0D && b[5] == 0x0A && b[6] == 0x1A && b[7] == 0x0A) {
+    return 'png';
+  }
+  if (b.length >= 12 &&
+      b[0] == 0x52 && b[1] == 0x49 && b[2] == 0x46 && b[3] == 0x46 &&
+      b[8] == 0x57 && b[9] == 0x45 && b[10] == 0x42 && b[11] == 0x50) {
+    return 'webp';
+  }
+  return null;
 }

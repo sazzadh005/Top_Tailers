@@ -62,6 +62,8 @@ AppUser userFromJson(Json j) => AppUser(
       measurements: measurementsFromJson(j['measurements']),
       permissions: {for (final p in (j['permissions'] as List? ?? const [])) p as String},
       managerRole: _str(j['managerRole']),
+      suspended: j['suspended'] == true,
+      suspendedReason: _str(j['suspendedReason']),
     );
 
 CustomerSummary customerSummaryFromJson(Json j) => CustomerSummary(

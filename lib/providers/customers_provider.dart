@@ -6,15 +6,17 @@ import '../models/customer_summary.dart';
 import '../models/deleted_customer.dart';
 import '../models/measurements.dart';
 import '../repositories/repositories.dart';
+import '../repositories/support_repository.dart';
 import 'load_state.dart';
 
 /// Admin-only customer management: list, measurements and customer-specific
 /// discounts.
 class CustomersProvider extends ChangeNotifier {
-  CustomersProvider(this._auth, this._discounts);
+  CustomersProvider(this._auth, this._discounts, [this._support]);
 
   final AuthRepository _auth;
   final DiscountRepository _discounts;
+  final SupportRepository? _support;
 
   AppUser? _admin;
   List<CustomerSummary> _summaries = [];
@@ -56,6 +58,22 @@ class CustomersProvider extends ChangeNotifier {
       _error = e.toString();
       _state = LoadState.error;
     }
+    notifyListeners();
+  }
+
+  /// Suspends / reactivates a customer. The server refuses without customers.suspend and
+  /// without a remark; the list is only updated after the server accepted the change.
+  Future<void> setSuspended(String customerId, bool suspended, {String remarks = ''}) async {
+    final support = _support;
+    if (support == null) throw StateError('Customer suspension is not available.');
+    await support.setCustomerSuspended(customerId, suspended, remarks: remarks);
+    _summaries = [
+      for (final s in _summaries)
+        if (s.user.id == customerId)
+          s.withUser(s.user.copyWith(suspended: suspended, suspendedReason: suspended ? remarks.trim() : null))
+        else
+          s,
+    ];
     notifyListeners();
   }
 

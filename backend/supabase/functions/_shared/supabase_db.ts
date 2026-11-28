@@ -69,8 +69,20 @@ export function makeDbs(env: SupabaseEnv): { payments: PaymentsDb; media: MediaD
         user_metadata: { name: u.name, phone: u.phone },
       });
       if (error || !data.user) {
-        if (/already|registered|exists/i.test(error?.message ?? '')) throw new HttpError(409, 'EMAIL_TAKEN', 'That email is already registered.');
-        if (/phone|mobile/i.test(error?.message ?? '')) throw new HttpError(400, 'MANAGER_INVALID', 'Enter a valid mobile number (e.g. 01712345678).');
+        const msg = error?.message ?? '';
+        // Keep the real cause in the function logs: a generic 500 hides misconfiguration (wrong service key, trigger failure).
+        console.error('createUser failed', { status: (error as { status?: number } | null)?.status, code: (error as { code?: string } | null)?.code, msg });
+        if (/already|registered|exists|duplicate/i.test(msg)) throw new HttpError(409, 'EMAIL_TAKEN', 'That email is already registered.');
+        if (/phone|mobile/i.test(msg)) throw new HttpError(400, 'MANAGER_INVALID', 'Enter a valid mobile number (e.g. 01712345678).');
+        if (/weak|password/i.test(msg)) throw new HttpError(400, 'MANAGER_INVALID', 'That password was not accepted. Choose a stronger one.');
+        if (/invalid.*email|email.*invalid/i.test(msg)) throw new HttpError(400, 'MANAGER_INVALID', 'Enter a valid email address.');
+        if (/rate|too many/i.test(msg)) throw new HttpError(429, 'RATE_LIMITED', 'Too many attempts. Please wait a minute and try again.');
+        if (/not allowed|forbidden|invalid api key|jwt|service.?role/i.test(msg)) {
+          throw new HttpError(500, 'SERVER_CONFIG', 'The server is not allowed to create accounts. Check SUPABASE_SERVICE_ROLE_KEY for the admin-managers function.');
+        }
+        if (/database error/i.test(msg)) {
+          throw new HttpError(500, 'ACCOUNT_SETUP_FAILED', 'The account could not be set up (database error while creating the profile). Check the function logs and that all migrations are applied.');
+        }
         throw new HttpError(500, 'INTERNAL', 'Something went wrong. Please try again.');
       }
       return data.user.id;
@@ -83,6 +95,12 @@ export function makeDbs(env: SupabaseEnv): { payments: PaymentsDb; media: MediaD
       const { error } = await service.auth.admin.updateUserById(id, { ban_duration: banned ? '876000h' : 'none' });
       if (error) throw new HttpError(500, 'INTERNAL', 'Something went wrong. Please try again.');
     },
+    getDeletedManager: (deletedId) => call(service, 'admin_get_deleted_manager', { p_deleted: deletedId }),
+    markRestored: async (deletedId, newUserId, adminId, remarks) => {
+      await call(service, 'admin_mark_manager_restored', { p_deleted: deletedId, p_new_user: newUserId, p_admin: adminId, p_remarks: remarks });
+    },
+    setCustomerSuspended: (token, id, suspended, remarks) =>
+      call(asUser(token), 'admin_set_customer_suspended', { p_customer: id, p_suspended: suspended, p_remarks: remarks }),
     setPassword: async (id, password) => {
       const { error } = await service.auth.admin.updateUserById(id, { password });
       if (error) throw new HttpError(400, 'MANAGER_INVALID', 'That password was not accepted. Choose a stronger one.');

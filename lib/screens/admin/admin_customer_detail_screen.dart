@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/app_exception.dart';
+import '../../models/app_user.dart';
 import '../../core/format.dart';
 import '../../core/theme.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/customers_provider.dart';
 import '../../providers/orders_provider.dart';
 import '../../widgets/common.dart';
@@ -10,6 +13,7 @@ import '../../widgets/measurement_form.dart';
 import '../shared/measurements_screen.dart';
 import '../shared/order_detail_screen.dart';
 import '../shared/user_avatar.dart';
+import '../support/support_widgets.dart';
 import 'customer_discount_sheet.dart';
 import 'discounts_screen.dart';
 
@@ -92,6 +96,10 @@ class AdminCustomerDetailScreen extends StatelessWidget {
               ),
             ),
           ),
+          if (context.watch<AuthProvider>().user?.can('customers.suspend') == true) ...[
+            const SizedBox(height: 12),
+            _SuspensionCard(customer: customer),
+          ],
           const SizedBox(height: 12),
           Card(
             child: Padding(
@@ -219,6 +227,72 @@ class AdminCustomerDetailScreen extends StatelessWidget {
                 ),
               ),
         ],
+      ),
+    );
+  }
+}
+
+/// Suspend / reactivate a customer. The server enforces customers.suspend and the mandatory remark;
+/// this card is only shown to staff who hold the permission.
+class _SuspensionCard extends StatelessWidget {
+  const _SuspensionCard({required this.customer});
+
+  final AppUser customer;
+
+  Future<void> _toggle(BuildContext context) async {
+    final customers = context.read<CustomersProvider>();
+    final suspend = !customer.suspended;
+    final remark = await promptText(
+      context,
+      title: suspend ? 'Suspend ${customer.name}' : 'Reactivate ${customer.name}',
+      hint: suspend ? 'Internal remark (required, never shown to the customer)' : 'Internal remark (optional)',
+      confirmLabel: suspend ? 'Suspend' : 'Reactivate',
+      minLength: suspend ? 3 : 0,
+      maxLength: 300,
+    );
+    if (remark == null || !context.mounted) return;
+    try {
+      await customers.setSuspended(customer.id, suspend, remarks: remark);
+      if (context.mounted) showAppSnack(context, suspend ? 'Customer suspended' : 'Customer reactivated');
+    } catch (e) {
+      if (context.mounted) showAppSnack(context, errorText(e), error: true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text('Account status', style: textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
+                ),
+                Pill(
+                  label: customer.suspended ? 'Suspended' : 'Active',
+                  color: customer.suspended ? AppColors.danger : AppColors.success,
+                ),
+              ],
+            ),
+            if (customer.suspended && (customer.suspendedReason ?? '').isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text('Remark: ${customer.suspendedReason}',
+                    style: textTheme.bodySmall?.copyWith(color: AppColors.muted)),
+              ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () => _toggle(context),
+              icon: Icon(customer.suspended ? Icons.lock_open_outlined : Icons.block_outlined),
+              label: Text(customer.suspended ? 'Reactivate customer' : 'Suspend customer'),
+            ),
+          ],
+        ),
       ),
     );
   }

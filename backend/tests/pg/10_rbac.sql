@@ -69,9 +69,13 @@ begin
   perform t.fails(format('select public.admin_delete_manager(%L)', mgr2), 'Only the shop admin');
   perform t.fails(format('select public.admin_set_manager_role(%L, %L)', mgr1, r_senior), 'Only the shop admin');
   perform t.fails('select public.admin_list_deleted_managers()', 'Only the shop admin');
-  perform t.fails('select public.admin_list_customers()', 'Only the shop admin');
+  -- (migration 16) customer listing is a module permission: Senior Manager holds it, Chat Support does not
+  perform t.ok('senior manager may list customers', public.admin_list_customers() is not null);
   perform t.fails($q$update public.profiles set role = 'admin' where id = auth.uid()$q$, 'permission denied');
   perform t.fails($q$select * from public.manager_accounts$q$, 'permission denied');
+  perform t.reset();
+  perform t.as_user(mgr2);
+  perform t.fails('select public.admin_list_customers()', 'permission');
   perform t.reset();
   perform t.as_user(rahim);
   perform t.fails('select public.admin_list_managers()', 'Only the shop admin');
@@ -112,7 +116,7 @@ begin
 
   -- blocking: effective immediately, reversible, only for managers
   perform t.as_user(admin);
-  perform t.fails(format('select public.admin_set_manager_blocked(%L, true)', rahim), 'Manager not found');
+  perform t.fails(format('select public.admin_set_manager_blocked(%L, true, %L)', rahim, 'test remark'), 'Manager not found');
   perform t.eq('blocked flag', (public.admin_set_manager_blocked(mgr2, true, 'Policy breach') ->> 'blocked')::boolean, true);
   perform t.reset();
   perform t.as_user(mgr2);

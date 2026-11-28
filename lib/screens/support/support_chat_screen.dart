@@ -4,13 +4,11 @@ import '../../core/app_exception.dart';
 import '../../core/theme.dart';
 import '../../models/support.dart';
 import '../../widgets/common.dart';
-import 'chat_history_screen.dart';
 import 'chat_room_screen.dart';
 import 'support_widgets.dart';
 
-/// Customer entry to live support: start a chat, or continue the open one.
-/// A closed chat is gone from here (it lives in Chat History) and a new chat
-/// always starts clean.
+/// Customer entry to live support: start a chat, or continue one that is genuinely still open.
+/// The server ends idle chats; a finished chat is gone from here and a new chat always starts clean.
 class SupportChatScreen extends StatefulWidget {
   const SupportChatScreen({super.key});
 
@@ -87,17 +85,7 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
   Widget build(BuildContext context) {
     final hasActive = _active != null;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Live support'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const ChatHistoryScreen()),
-            ),
-            child: const Text('History'),
-          ),
-        ],
-      ),
+      appBar: AppBar(title: const Text('Live support')),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
@@ -116,18 +104,16 @@ class _SupportChatScreenState extends State<SupportChatScreen> {
                           const Icon(Icons.support_agent, size: 72, color: AppColors.burgundy),
                           const SizedBox(height: 16),
                           Text(
-                            hasActive ? 'You have a chat in progress' : 'Chat with our support team',
+                            hasActive ? 'Your chat is still open' : 'Chat with our support team',
                             style: Theme.of(context).textTheme.titleLarge,
                             textAlign: TextAlign.center,
                           ),
                           const SizedBox(height: 8),
                           Text(
                             hasActive
-                                ? (_active!.connected
-                                    ? 'Pick up where you left off.'
-                                    : 'You were disconnected after being inactive. Continue to reconnect.')
-                                : 'Messages are encrypted. If you are inactive for 3 minutes you are disconnected, '
-                                    'and you can resume the same chat any time until you close it.',
+                                ? 'Our team has not closed it yet, so you can carry on in the same conversation.'
+                                : 'Messages are encrypted. A chat ends automatically after 3 minutes without any '
+                                    'message from you or our team, and a finished chat is never reopened.',
                             style: const TextStyle(color: AppColors.muted),
                             textAlign: TextAlign.center,
                           ),

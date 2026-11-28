@@ -17,6 +17,8 @@ class Perm {
   static const complaintsAct = 'complaints.act';
   static const complaintsInternal = 'complaints.internal';
   static const chatSupport = 'chat.support';
+  static const chatHistory = 'chat.history';
+  static const complaintsCreate = 'complaints.create';
 }
 
 class PermissionInfo {
@@ -115,6 +117,8 @@ class DeletedManager {
     required this.wasBlocked,
     required this.accountCreatedAt,
     required this.deletedAt,
+    this.remarks = '',
+    this.restoredAt,
   });
 
   final String id;
@@ -127,6 +131,9 @@ class DeletedManager {
   final bool wasBlocked;
   final DateTime accountCreatedAt;
   final DateTime deletedAt;
+  final String remarks;
+  final DateTime? restoredAt;
+  bool get canRestore => restoredAt == null;
 
   factory DeletedManager.fromJson(Json j) => DeletedManager(
         id: j['id'] as String,
@@ -139,6 +146,8 @@ class DeletedManager {
         wasBlocked: j['wasBlocked'] == true,
         accountCreatedAt: _dt(j['accountCreatedAt'] ?? j['createdAt'] ?? j['deletedAt']),
         deletedAt: _dt(j['deletedAt']),
+        remarks: (j['remarks'] as String?) ?? '',
+        restoredAt: j['restoredAt'] == null ? null : _dt(j['restoredAt']),
       );
 }
 
@@ -211,6 +220,10 @@ class Complaint {
     this.escalationReason,
     this.firstResponseAt,
     this.lastActorName,
+    this.closedAt,
+    this.assignedOfficerName,
+    this.createdByName,
+    this.createdByRole,
   });
 
   final String id;
@@ -238,6 +251,11 @@ class Complaint {
   final String? escalationReason;
   final DateTime? firstResponseAt;
   final String? lastActorName;
+  final DateTime? closedAt;
+  final String? assignedOfficerName;
+  /// Staff only: who raised it (differs from the customer when raised on their behalf).
+  final String? createdByName;
+  final String? createdByRole;
 
   bool get isFinished => status == ComplaintStatus.solved || status == ComplaintStatus.closed;
   bool get withAdmin => assignedLevel == 'admin';
@@ -266,6 +284,10 @@ class Complaint {
         escalationReason: j['escalationReason'] as String?,
         firstResponseAt: _dtn(j['firstResponseAt']),
         lastActorName: j['lastActorName'] as String?,
+        closedAt: _dtn(j['closedAt']),
+        assignedOfficerName: j['assignedOfficerName'] as String?,
+        createdByName: j['createdByName'] as String?,
+        createdByRole: j['createdByRole'] as String?,
       );
 }
 
@@ -522,12 +544,15 @@ class ChatHistoryEntry {
     this.customerId,
     this.customerName,
     this.officerName,
+    this.closeReason,
   });
 
   final String id;
   final DateTime startedAt;
   final DateTime closedAt;
   final String closedByRole;
+  /// customer | officer | admin | inactivity
+  final String? closeReason;
   final int messageCount;
   final String? customerId;
   final String? customerName;
@@ -542,5 +567,141 @@ class ChatHistoryEntry {
         customerId: j['customerId'] as String?,
         customerName: j['customerName'] as String?,
         officerName: j['officerName'] as String?,
+        closeReason: j['closeReason'] as String?,
+      );
+}
+
+/// One closed chat in the admin report (metadata only; message text is never exported).
+class ChatReportRow {
+  const ChatReportRow({
+    required this.id,
+    required this.customerName,
+    required this.customerEmail,
+    required this.customerPhone,
+    required this.officerName,
+    required this.startedAt,
+    required this.closedAt,
+    required this.durationSeconds,
+    required this.messageCount,
+    required this.closeReason,
+    required this.closedByName,
+  });
+
+  final String id;
+  final String customerName;
+  final String customerEmail;
+  final String customerPhone;
+  final String? officerName;
+  final DateTime startedAt;
+  final DateTime closedAt;
+  final int durationSeconds;
+  final int messageCount;
+  final String closeReason;
+  final String? closedByName;
+
+  factory ChatReportRow.fromJson(Json j) => ChatReportRow(
+        id: j['id'] as String,
+        customerName: (j['customerName'] as String?) ?? '',
+        customerEmail: (j['customerEmail'] as String?) ?? '',
+        customerPhone: (j['customerPhone'] as String?) ?? '',
+        officerName: j['officerName'] as String?,
+        startedAt: _dt(j['startedAt']),
+        closedAt: _dt(j['closedAt']),
+        durationSeconds: _int(j['durationSeconds'] ?? 0),
+        messageCount: _int(j['messageCount'] ?? 0),
+        closeReason: (j['closeReason'] as String?) ?? '',
+        closedByName: j['closedByName'] as String?,
+      );
+}
+
+class ChatReportPage {
+  const ChatReportPage({
+    required this.items,
+    required this.total,
+    required this.avgDurationSeconds,
+    required this.totalMessages,
+    required this.byReason,
+    this.truncated = false,
+  });
+
+  final List<ChatReportRow> items;
+  final int total;
+  final int avgDurationSeconds;
+  final int totalMessages;
+  final Map<String, int> byReason;
+  final bool truncated;
+
+  factory ChatReportPage.fromJson(Json j) {
+    final s = Map<String, dynamic>.from((j['summary'] as Map?) ?? const {});
+    return ChatReportPage(
+      items: [for (final e in (j['items'] as List? ?? const [])) ChatReportRow.fromJson(Map<String, dynamic>.from(e as Map))],
+      total: _int(s['total'] ?? 0),
+      avgDurationSeconds: _int(s['avgDurationSeconds'] ?? 0),
+      totalMessages: _int(s['totalMessages'] ?? 0),
+      byReason: {for (final e in ((s['byReason'] as Map?) ?? const {}).entries) '${e.key}': _int(e.value)},
+      truncated: j['truncated'] == true,
+    );
+  }
+}
+
+/// Filters of the admin chat report. Dates are calendar days in the shop's time zone.
+class ChatReportFilter {
+  const ChatReportFilter({this.from, this.to, this.search = '', this.reason, this.minSeconds, this.maxSeconds});
+
+  final DateTime? from;
+  final DateTime? to;
+  final String search;
+  final String? reason;
+  final int? minSeconds;
+  final int? maxSeconds;
+
+  static String _day(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  Json toJson() => {
+        if (from != null) 'from': _day(from!),
+        if (to != null) 'to': _day(to!),
+        if (search.trim().isNotEmpty) 'search': search.trim(),
+        if (reason != null) 'reason': reason,
+        if (minSeconds != null) 'minSeconds': minSeconds,
+        if (maxSeconds != null) 'maxSeconds': maxSeconds,
+      };
+}
+
+/// A customer found by staff who raise a complaint on the customer's behalf.
+class CustomerLookup {
+  const CustomerLookup({required this.id, required this.name, required this.phone, required this.email, this.suspended = false});
+
+  final String id;
+  final String name;
+  final String phone;
+  final String email;
+  final bool suspended;
+
+  factory CustomerLookup.fromJson(Json j) => CustomerLookup(
+        id: j['id'] as String,
+        name: (j['name'] as String?) ?? '',
+        phone: (j['phone'] as String?) ?? '',
+        email: (j['email'] as String?) ?? '',
+        suspended: j['suspended'] == true,
+      );
+}
+
+/// Result of a bulk import. [ok] is true only when EVERYTHING was applied; otherwise nothing changed
+/// and [errors] lists the problems with their spreadsheet row numbers (header = row 1).
+class ImportResult {
+  const ImportResult({required this.ok, required this.errors, required this.count});
+
+  final bool ok;
+  final List<({int row, String message})> errors;
+  final int count;
+
+  factory ImportResult.fromJson(Json j, String countKey) => ImportResult(
+        ok: j['ok'] == true,
+        errors: [
+          for (final e in (j['errors'] as List? ?? const []))
+            (row: _int((e as Map)['row'] ?? 0), message: '${e['message']}'),
+        ],
+        count: _int(j[countKey] ?? 0),
       );
 }

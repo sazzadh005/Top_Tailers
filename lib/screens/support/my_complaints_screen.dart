@@ -47,42 +47,53 @@ class _MyComplaintsScreenState extends State<MyComplaintsScreen> {
         message: 'If something went wrong, raise a complaint and we will look into it.',
       );
     } else {
+      // Compact history: one row per complaint with its status, assigned officer and a View button.
       body = RefreshIndicator(
         onRefresh: p.loadMine,
-        child: ListView.separated(
+        child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-          itemCount: p.mine.length,
-          separatorBuilder: (context, i) => const SizedBox(height: 12),
-          itemBuilder: (context, i) {
-            final c = p.mine[i];
-            return Card(
-              child: InkWell(
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => ComplaintDetailScreen(complaintId: c.id)),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(children: [
-                        Expanded(child: Text(c.ticketNo, style: const TextStyle(fontWeight: FontWeight.w800))),
-                        ComplaintStatusPill(status: c.status),
-                      ]),
-                      const SizedBox(height: 6),
-                      Text(c.subject),
-                      const SizedBox(height: 4),
-                      Text('${c.category} - ${c.subcategory}',
-                          style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppColors.muted)),
-                      Text('Raised ${formatDateTime(c.createdAt)}',
-                          style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppColors.muted)),
-                    ],
-                  ),
-                ),
+          padding: const EdgeInsets.fromLTRB(8, 8, 8, 96),
+          children: [
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: DataTable(
+                columnSpacing: 16,
+                headingRowHeight: 40,
+                dataRowMinHeight: 48,
+                dataRowMaxHeight: 56,
+                columns: const [
+                  DataColumn(label: Text('Ticket')),
+                  DataColumn(label: Text('Subject')),
+                  DataColumn(label: Text('Status')),
+                  DataColumn(label: Text('Officer')),
+                  DataColumn(label: Text('Raised')),
+                  DataColumn(label: Text('')),
+                ],
+                rows: [
+                  for (final c in p.mine)
+                    DataRow(cells: [
+                      DataCell(Text(c.ticketNo, style: const TextStyle(fontWeight: FontWeight.w700))),
+                      DataCell(ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 180), child: Text(c.subject, overflow: TextOverflow.ellipsis))),
+                      DataCell(ComplaintStatusPill(status: c.status)),
+                      DataCell(Text(c.assignedOfficerName ?? 'Not assigned yet')),
+                      DataCell(Text(formatShortDate(c.createdAt))),
+                      DataCell(TextButton(
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(builder: (_) => ComplaintDetailScreen(complaintId: c.id)),
+                        ),
+                        child: const Text('View'),
+                      )),
+                    ]),
+                ],
               ),
-            );
-          },
+            ),
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: Text('Closed complaints stay here for 15 days after they are closed.',
+                  style: TextStyle(color: AppColors.muted)),
+            ),
+          ],
         ),
       );
     }
